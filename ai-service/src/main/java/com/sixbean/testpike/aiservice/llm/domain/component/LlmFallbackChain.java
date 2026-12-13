@@ -251,7 +251,22 @@ public class LlmFallbackChain {
     public LlmChatHandle chatStreamHandle(ChatCompletionRequest request, long projectId,
                                           LlmFallbackNotice notice,
                                           java.util.function.Consumer<LlmStreamEvent> onEvent) {
-        return chatStreamHandle(request, projectId, notice, onEvent, null);
+        return chatStreamHandle(request, projectId, notice, onEvent, this::chatRunHopBound);
+    }
+
+    /**
+ * Dialog-plane read bound for one provider round (chat-run hop key): a
+ * silent upstream that stops emitting after its last frame can no longer
+ * hold the socket read unbounded. The ceiling is asked per attempt (the
+ * shared loop re-applies this clamp on every retry and standby switch), so
+ * a saved K8 value takes effect on the next call without a restart, and it
+ * shortens only — never lengthens a tighter grant. An unresolved hop (null,
+ * e.g. legacy fixtures) returns the timeout untouched = zero drift.
+ */
+    private java.time.Duration chatRunHopBound(java.time.Duration timeout) {
+        java.util.function.UnaryOperator<java.time.Duration> seam =
+                LlmTimeoutResolver.clampUnderCeiling(null, timeoutResolver.resolveChatRunHop());
+        return seam == null ? timeout : seam.apply(timeout);
     }
 
     /**

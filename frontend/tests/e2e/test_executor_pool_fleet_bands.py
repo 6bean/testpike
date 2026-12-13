@@ -25,6 +25,7 @@ from playwright.sync_api import expect
 from conftest import (
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     open_journey_leaf,
     purge_project,
     seed_project,
@@ -394,7 +395,7 @@ def test_fleet_bands_render_ledger_truth_and_reload_atomic(
         )
         sql_query(f"DELETE FROM tp_cluster_command WHERE id IN ({','.join(map(str, command_ids))})")
         purge_project(api_client, pid)
-        page.locator('[data-test="pool-refresh"]').first.click()
+        click_after_mount(page.locator('[data-test="pool-refresh"]').first)
         expect(page.locator('[data-test="fleet-timeline-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'[data-test="pool-card-{pool_id}"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         # The sentinel row leaves the ledger on reload (DB drives the band;

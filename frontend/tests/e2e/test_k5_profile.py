@@ -3,7 +3,15 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
+from conftest import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+)
 
 
 
@@ -87,7 +95,7 @@ def test_k5_change_password(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
 
         _open_profile(page)
-        page.locator('.el-tabs__item:has-text("修改密码")').click()
+        click_after_mount(page.locator('.el-tabs__item:has-text("修改密码")'))  # no-cjk-keep: Chinese UI label is the assertion target
         expect(page.locator('[data-test="profile-old-pwd"]')).to_be_visible()
 
         page.locator('[data-test="profile-old-pwd"]').fill("WrongOld!1")

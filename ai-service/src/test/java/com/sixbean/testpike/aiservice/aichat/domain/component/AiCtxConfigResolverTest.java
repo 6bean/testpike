@@ -65,19 +65,4 @@ class AiCtxConfigResolverTest {
      * SysConfigBooleans — every honest spelling works (case/padding free),
      * absent/blank/dirty rows fall back to the file tier and never flip it.
      */
-    @Test
-    void healEnabledReadsEveryLegalSpellingAndFallsBackOnDirty() {
-        AiCtxProperties props = new AiCtxProperties();
-        boolean fileTier = props.isHealOverBudget();
-        assertEquals(true, resolverWith(AiCtxConfigResolver.KEY_HEAL_ENABLED, "1").healEnabled());
-        assertEquals(true, resolverWith(AiCtxConfigResolver.KEY_HEAL_ENABLED, " TRUE ").healEnabled());
-        assertEquals(false, resolverWith(AiCtxConfigResolver.KEY_HEAL_ENABLED, "0").healEnabled());
-        assertEquals(false, resolverWith(AiCtxConfigResolver.KEY_HEAL_ENABLED, "False").healEnabled());
-        assertEquals(fileTier, resolverWith(AiCtxConfigResolver.KEY_HEAL_ENABLED, null).healEnabled(),
-                "absent row keeps the file tier");
-        assertEquals(fileTier, resolverWith(AiCtxConfigResolver.KEY_HEAL_ENABLED, "  ").healEnabled(),
-                "blank row keeps the file tier");
-        assertEquals(fileTier, resolverWith(AiCtxConfigResolver.KEY_HEAL_ENABLED, "yes").healEnabled(),
-                "dirty row loses only its override, never flips the switch");
-    }
 }

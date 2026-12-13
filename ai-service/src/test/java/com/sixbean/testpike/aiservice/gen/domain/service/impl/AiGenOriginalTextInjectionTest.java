@@ -355,10 +355,9 @@ class AiGenOriginalTextInjectionTest {
         }
     }
 
-    // ---- : the widened chapter-aligned window is driven by the
-    // reader-side key ai.gen.chapter-aligned-window.enabled (factory off).
-    // On = whole-chapter siblings ride into the isolated block; absent/off
-    // row = the legacy ±1 bytes stay unchanged (zero-drift contract). ----
+    // ---- R87-C retirement: the chapter-aligned widening is unconditional
+    // on the generation face. A residual config row restores nothing, and the
+    // reader scan below pins the retired key literal off the module source. ----
 
     private static List<Map<String, Object>> brandChapterChunks() {
         return List.of(
@@ -370,34 +369,61 @@ class AiGenOriginalTextInjectionTest {
     }
 
     @Test
-    void chapterAlignedWindowKeyOnWidensInjectedBlock() {
+    void chapterAlignedWindowIsUnconditionalOnTheGenFace() {
         Rig rig = newRig();
         anchoredWith(rig, List.of(74L), null);
         when(rig.gateway().getDocumentChunks(DOCUMENT_ID)).thenReturn(brandChapterChunks());
-        when(rig.gateway().getSysConfig(OriginalTextBlockAssembler.KEY_CHAPTER_ALIGNED_WINDOW))
-                .thenReturn("1");
 
         rig.service().generate(message(REQUIREMENT_ID));
 
         String block = injectedBlock(stage1Prompt(rig));
-        assertTrue(block.contains("字段表首块：品牌编码规则"),
-                "key on = chapter head block rides into the injected window");
-        assertTrue(block.contains("示例：新增主营品牌操作步骤"), "hit chunk stays injected");
+        assertTrue(block.contains("字段表首块：品牌编码规则"), // no-cjk-keep: zh business-content fixture
+                "the chapter head block always rides into the injected window");
+        assertTrue(block.contains("示例：新增主营品牌操作步骤"), // no-cjk-keep: zh business-content fixture
+                "the hit chunk stays injected");
     }
 
     @Test
-    void chapterAlignedWindowKeyOffKeepsLegacyBytes() {
+    void residualFalseRowCannotRestoreTheLegacyWindow() {
         Rig rig = newRig();
         anchoredWith(rig, List.of(74L), null);
         when(rig.gateway().getDocumentChunks(DOCUMENT_ID)).thenReturn(brandChapterChunks());
-        when(rig.gateway().getSysConfig(OriginalTextBlockAssembler.KEY_CHAPTER_ALIGNED_WINDOW))
-                .thenReturn("0");
+        when(rig.gateway().getSysConfig("ai.gen.chapter-aligned-window.enabled"))
+                .thenReturn("false");
 
         rig.service().generate(message(REQUIREMENT_ID));
 
         String block = injectedBlock(stage1Prompt(rig));
-        assertFalse(block.contains("字段表首块：品牌编码规则"),
-                "factory-off must never widen the window");
-        assertTrue(block.contains("校验规则：品牌编码唯一"), "legacy ±1 window untouched");
+        assertTrue(block.contains("字段表首块：品牌编码规则"), // no-cjk-keep: zh business-content fixture
+                "a stale off row must not cut the window mid-chapter again");
+    }
+
+    /** Literals retired by R87-C: none may keep a reader in module source. */
+    private static final List<String> RETIRED_KEY_LITERALS = List.of(
+            "ai.gen.chapter-aligned-window.enabled",
+            "ai.gen.fidelity-gate.enabled",
+            "ai.gen.no-truth-honest-mark.enabled");
+
+    @Test
+    void retiredKeyHasNoProductionReader() throws Exception {
+        java.nio.file.Path root = java.nio.file.Path.of("src", "main", "java");
+        assertTrue(java.nio.file.Files.isDirectory(root),
+                "the reader scan must see the module source tree, not judge blind");
+        java.util.List<String> hits = new java.util.ArrayList<>();
+        try (var walk = java.nio.file.Files.walk(root)) {
+            walk.filter(p -> p.toString().endsWith(".java")).forEach(p -> {
+                try {
+                    String source = java.nio.file.Files.readString(p);
+                    for (String literal : RETIRED_KEY_LITERALS) {
+                        if (source.contains(literal)) {
+                            hits.add(p + " names " + literal);
+                        }
+                    }
+                } catch (java.io.IOException readFailure) {
+                    throw new IllegalStateException(readFailure);
+                }
+            });
+        }
+        assertTrue(hits.isEmpty(), "retired key is still named on the code face: " + hits);
     }
 }

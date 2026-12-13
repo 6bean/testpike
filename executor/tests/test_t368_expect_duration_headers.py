@@ -57,7 +57,7 @@ def tearDownModule():
 
 def _policy():
     return {"allowHosts": "127.0.0.1", "denyHosts": "",
-            "timeoutSeconds": 10, "netAssertEnabled": 1}
+            "timeoutSeconds": 10}
 
 
 def _executor():

@@ -23,7 +23,13 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
-from conftest import assert_no_errors, purge_project_child_rows, sql_query, MOUNT_BUDGET_MS
+from conftest import (
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    purge_project_child_rows,
+    sql_query,
+)
 from test_t365b_mock_ai_drafting import (
     MASTER_KEY, PROMPT, SUB_KEY, _configs, _job_status, _mk_project,
     _mk_space, _set_gate, _wb)
@@ -66,7 +72,7 @@ def test_mock_jobs_auto_follow_badge_progression_and_fixed_geometry(logged_in, a
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- file one real job through the dialog: drawer opens itself ----
-        page.locator('[data-test="mock-docs-ai-draft"]').click()
+        click_after_mount(page.locator('[data-test="mock-docs-ai-draft"]'))
         dialog = page.locator('[data-test="mock-ai-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
         dialog.locator('[data-test="mock-ai-f-prompt"]').fill(PROMPT)

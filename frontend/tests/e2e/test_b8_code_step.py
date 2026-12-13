@@ -9,7 +9,10 @@ from playwright.sync_api import expect
 from conftest import api_client
 from conftest import assert_no_errors, logged_in, sql_query, uniq  # noqa: F401
 from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
-from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
+from conftest import (
+    click_after_mount,
+    core_base_url,
+)  # slot-aware core endpoint, shipped default 8083
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -64,7 +67,7 @@ def _save_script(case_id, uid):
 
 def _open_tree_dialog(page, case_id):
     page.goto(f"{page.url.split('#')[0]}#/cases/{case_id}", wait_until="domcontentloaded")
-    page.locator('[data-test="detail-script-tree-edit"]').click()
+    click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
     dialog = page.locator('[data-test="step-tree-dialog"]')
     expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dialog

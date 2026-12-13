@@ -279,6 +279,48 @@ describe('TaskTailDrawer 窗口化契约（T661 d）', () => {
     legacy.unmount()
   })
 
+  it('mounts a full ledger pinned to the tail: the replay lands on the newest frame', async () => {
+    // jsdom ships no layout, so the scroller reports zero geometry and the
+    // pin decision degenerates (distance-from-bottom is always 0). Stub
+    // honest numbers on the prototype for THIS block only — with them the
+    // windowed list behaves exactly like the real drawer at 260px height:
+    // the 2026-12-12 defect was the mount path never pinning at all (the
+    // length watchers only fire on growth, a pre-filled replay never grows),
+    // so the reopen landed on the OLDEST segment. Head must render row-0.
+    const proto = HTMLElement.prototype
+    const original = {
+      clientHeight: Object.getOwnPropertyDescriptor(proto, 'clientHeight'),
+      scrollHeight: Object.getOwnPropertyDescriptor(proto, 'scrollHeight'),
+      scrollTop: Object.getOwnPropertyDescriptor(proto, 'scrollTop'),
+    }
+    const tops = new WeakMap<HTMLElement, number>()
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 260 })
+    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 4260 })
+    Object.defineProperty(proto, 'scrollTop', {
+      configurable: true,
+      get(this: HTMLElement) { return tops.get(this) ?? 0 },
+      set(this: HTMLElement, v: number) { tops.set(this, v) },
+    })
+    try {
+      const events = Array.from({ length: 500 }, (_, i) => row(i + 1, `frame ${i} done`))
+      const w = await mountDrawer({ events, live: true })
+      // scrollToLatest defers through nextTick chains (pin, re-sync, correct)
+      await w.vm.$nextTick()
+      await w.vm.$nextTick()
+      const tests = w.findAll('[data-windowed-row]').map(r => r.attributes('data-test'))
+      expect(tests).toContain('task-tail-row-499')
+      expect(tests).not.toContain('task-tail-row-0')
+      expect(tests.length).toBeGreaterThanOrEqual(8)
+      expect(tests.length).toBeLessThanOrEqual(40)
+      w.unmount()
+    } finally {
+      for (const [key, desc] of Object.entries(original)) {
+        if (desc) Object.defineProperty(proto, key, desc)
+        else delete (proto as Record<string, unknown>)[key]
+      }
+    }
+  })
+
   it('上翻暂停后新帧计入未读徽标，回到最新清零', async () => {
     const w = await mountDrawer({
       events: [
@@ -304,6 +346,49 @@ describe('TaskTailDrawer 窗口化契约（T661 d）', () => {
     await w.get('[data-test="task-tail-jump-latest"]').trigger('click')
     expect(w.find('[data-test="task-tail-unread"]').exists()).toBe(false)
     expect(w.find('[data-test="task-tail-paused"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('resumes tail follow when a live ledger is reset by a stream re-attach', async () => {
+    // Reopen-flood shape (2026-12-12 defect, r1971 live probe): closing the
+    // dialog and opening it again does NOT remount this component — the host
+    // keeps the instance and the stream re-attach clears the array before
+    // replaying the whole ledger. A pause taken while reading in the PREVIOUS
+    // session must not hijack the replay: reading position is lost with the
+    // cleared rows anyway, and the tail promise for a live process (R62) is
+    // to land on the newest frame. Without the reset-resume, the replayed
+    // flood lands as unread-counted frames on the OLDEST segment forever.
+    const w = await mountDrawer({
+      events: [
+        { ...row(1), level: 'error' },
+        row(2),
+        row(3),
+      ],
+      live: true,
+    })
+    await w.get('[data-test="task-tail-error-anchor"]').trigger('click')
+    expect(w.find('[data-test="task-tail-paused"]').exists()).toBe(true)
+    await w.setProps({ events: [] })
+    await w.setProps({
+      events: Array.from({ length: 121 }, (_, i) => row(i + 1)),
+    })
+    expect(w.find('[data-test="task-tail-paused"]').exists()).toBe(false)
+    expect(w.find('[data-test="task-tail-unread"]').exists()).toBe(false)
+    // Multi-frame convergence: the pin lands, the window re-slices under it,
+    // the pads move and one correction pass follows — bounded by 2s here the
+    // same way the E2E spec gives it a browser-level polling budget.
+    const deadline = Date.now() + 2000
+    let lastTest = ''
+    let rendered = w.findAll('[data-windowed-row]')
+    while (Date.now() < deadline) {
+      rendered = w.findAll('[data-windowed-row]')
+      lastTest = rendered.length ? rendered[rendered.length - 1].attributes('data-test') ?? '' : ''
+      if (lastTest === 'task-tail-row-120') break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    expect(rendered.length).toBeGreaterThan(0)
+    expect(rendered.length).toBeLessThanOrEqual(40)
+    expect(lastTest).toBe('task-tail-row-120')
     w.unmount()
   })
 })

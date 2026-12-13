@@ -66,7 +66,9 @@ public class McpCapabilityDiscoveryInternalController {
             @RequestParam(name = "scope", required = false) List<String> scope) {
         return mcpCapabilityService.describe(capabilityKey, scope)
                 .map(Response::builderSuccess)
-                .orElseThrow(() -> new ServiceException("capability not found or not granted")
+                .orElseThrow(() -> new ServiceException("capability not found or not granted:"
+                        + " please check the key in the capability list, or call"
+                        + " capability.search first")
                         .withMessageKey("mcp.capability.unknown", capabilityKey));
     }
 }

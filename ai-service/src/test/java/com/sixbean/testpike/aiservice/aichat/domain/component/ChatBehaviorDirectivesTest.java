@@ -64,8 +64,8 @@ class ChatBehaviorDirectivesTest {
     void templateFamilyLiteralsMatchTheFactorySeed() {
         // The gateway read keys the published row by these exact literals —
         // a drift here silently disconnects the turn from the management page.
-        assertEquals("ai.chat.behavior-directives.enabled",
-                ChatBehaviorDirectives.KEY_ENABLED);
+        // The governance switch row was retired with the R87-B batch, so only
+        // the template-family literals stay pinned here.
         assertEquals("chat-behavior-directives", ChatBehaviorDirectives.TEMPLATE_NAME);
         assertEquals("chat-behavior", ChatBehaviorDirectives.TEMPLATE_DOMAIN);
         assertEquals(2, ChatBehaviorDirectives.PUBLISHED_STATUS);

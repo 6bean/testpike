@@ -8,6 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to, MOUNT_BUDGET_MS, core_base_url
+from conftest import click_after_mount
 
 
 CORE_BASE = core_base_url()
@@ -158,7 +159,7 @@ def test_n5_webhook_channel(logged_in, collectors, api_client, uniq, hook_server
         assert "webhook E2E 通知" in titles, f"站内信列表应含该通知, got {titles[:5]}"
 
         row = page.locator(f'tr:has(code:text-is("{KEY_ENABLED}"))').first
-        row.locator('[data-test="config-edit"]').click()
+        click_after_mount(row.locator('[data-test="config-edit"]'))
         expect(page.locator('[data-test="config-dialog"]')).to_be_visible()
         page.locator('[data-test="config-value-input"]').fill("false")
         page.locator('[data-test="config-submit"]').click()

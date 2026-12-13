@@ -135,7 +135,6 @@ class MockShellSchemaTest {
                 "mock.rule-load.interval-seconds", "3",
                 "mock.hit-retention-days", "30",
                 "mock.scenario.ttl-minutes", "120",
-                "mock.exit-plan.forbid", "1",
                 "ai.mock.enabled", "1"); // seeded on with the AI-features default-on batch (2026-10-26 ruling, hot-updatable)
         for (Map.Entry<String, String> e : expected.entrySet()) {
             String actual = jdbcTemplate.query(

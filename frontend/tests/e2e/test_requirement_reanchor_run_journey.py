@@ -14,8 +14,15 @@ ledger rows are removed by id in the finally block (R37: factory tables are
 never truncated).
 """
 
-from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL,
-                      assert_no_errors, inject_user_token)
+from conftest import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    inject_user_token,
+)
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_f2_extraction import make_project, sql
@@ -77,7 +84,7 @@ def test_batch_reanchor_run_progress_window(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=15000)
         expect(_rows(page)).to_have_count(20, timeout=15000)
 
-        page.locator('[data-test="req-reanchor-batch"]').click()
+        click_after_mount(page.locator('[data-test="req-reanchor-batch"]'))
         dialog = page.locator('[data-test="req-reanchor-run-dialog"]')
         # The dispatch ack opens the window at once: no waiting for the batch.
         expect(dialog).to_be_visible(timeout=8000)

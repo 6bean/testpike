@@ -4,16 +4,23 @@ import uuid
 
 import httpx
 import pytest
-from conftest import (MOUNT_BUDGET_MS, sql_query, ADMIN_PASSWORD, api_login, assert_no_errors,
-                      inject_user_token, open_journey_leaf)
+from conftest import (
+    ADMIN_PASSWORD,
+    MOUNT_BUDGET_MS,
+    api_login,
+    assert_no_errors,
+    inject_user_token,
+    open_journey_leaf,
+    sql_query,
+)
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("cluster-upgrade-ledger")]
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+
+API = API_BASE
 WAVE = ["executor-agent", "frontend", "api", "admin", "ai-service", "mock-server", "core"]
-KEY = "release.production.dual-review"
 SHA = "1" * 64
 
 
@@ -40,24 +47,9 @@ def open_upgrade_plans(page):
     expect(page.locator('[data-test="upgrade-plan-steps"]')).to_be_visible(timeout=8000)
 
 
-def set_key(api, h, value):
-    """Flip the dual-review K8 key through the live /configs surface (hot, no restart)."""
-    lst = api.get("/api/v1/configs", headers=h).json()
-    row = next((x for x in (lst.get("data") or []) if x.get("configKey") == KEY), None)
-    payload = {"configKey": KEY, "configValue": value,
-               "groupName": (row or {}).get("groupName", "机群与升级"),
-               "valueType": (row or {}).get("valueType", "bool"),
-               "encryptFlag": (row or {}).get("encryptFlag", 0),
-               "description": (row or {}).get("description",
-                               "生产双人复核开关（决策 E，默认 0=宽松）")}
-    if row is None:
-        return api.post("/api/v1/configs", headers=h, json=payload).json()
-    return api.put(f"/api/v1/configs/{row['id']}", headers=h, json=payload).json()
-
-
 def test_cluster_upgrade_dual_review(page, collectors):
-    """Production-declared plan: UI wizard -> strict block -> self-review refusal
-    -> second-person review -> reviewer column filled -> gate opens -> abort."""
+    """Production-declared plan: UI wizard -> always-enforced block -> self-review
+    refusal -> second-person review -> reviewer column filled -> gate opens -> abort."""
     token = api_login("admin", ADMIN_PASSWORD)
     h = {"Authorization": f"Bearer {token}"}
     api = httpx.Client(base_url=API, timeout=30, headers=h)
@@ -69,10 +61,9 @@ def test_cluster_upgrade_dual_review(page, collectors):
     window = "2026-10-14 02:00–02:30"
     plan_id = None
     reviewer_created = False
-    key_strict = False
     try:
-        # -- 0. fixtures: temp reviewer (role 4) + ledger + manifest + strict key ON --
-        created = api.post("/api/v1/users", json={
+        # -- 0. fixtures: temp reviewer (role 4) + ledger + manifest --
+        created = api.post("/users", json={
             "username": reviewer, "password": reviewer_pw,
             "displayName": "T355f review fixture", "email": None, "phone": None,
             "role": 4}).json()
@@ -88,16 +79,13 @@ def test_cluster_upgrade_dual_review(page, collectors):
         artifacts = [{"component_family": f,
                       "url": f"https://github.com/testpike/{f}-9.355f.jar",
                       "sha256": SHA, "size": 1} for f in WAVE]
-        reg = api.post("/api/v1/cluster/release-manifests", json={
+        reg = api.post("/cluster/release-manifests", json={
             "version": manifest_version,
             "componentMatrixJson": json.dumps(matrix),
             "breakingChangesJson": "[]",
             "source": "manual",
             "artifactsJson": json.dumps(artifacts)}).json()
         assert reg.get("code") in (0, "0"), f"manifest register failed: {reg}"
-        flip = set_key(api, h, "1")
-        assert flip.get("code") in (0, "0"), f"key flip failed: {flip}"
-        key_strict = True
 
         # -- 1. admin UI: wizard with production declaration -> create PREVIEW --
         inject_user_token(page, "admin", ADMIN_PASSWORD)
@@ -121,7 +109,7 @@ def test_cluster_upgrade_dual_review(page, collectors):
         assert sql_query(f"SELECT count(*) FROM tp_upgrade_plan WHERE id={plan_id} AND production_scope") == "1"
         assert sql_query(f"SELECT reviewed_by FROM tp_upgrade_plan WHERE id={plan_id}") == ""
 
-        # -- 2. strict gate through the UI: start refused naming the missing review --
+        # -- 2. always-enforced gate through the UI: start refused naming the missing review --
         page.locator('[data-test="upgrade-plan-start"]').click()
         box = page.locator(".el-message-box")
         expect(box).to_contain_text("core 最后", timeout=8000)
@@ -172,7 +160,7 @@ def test_cluster_upgrade_dual_review(page, collectors):
         expect(page.locator(f'[data-test="upgrade-plan-review-{plan_id}"]')).to_have_count(0)
 
         # -- 5. gate opens after window + review: API start -> RUNNING -> UI abort --
-        st = api.post(f"/api/v1/cluster/upgrade-plans/{plan_id}/start").json()
+        st = api.post(f"/cluster/upgrade-plans/{plan_id}/start").json()
         assert st.get("code") in (0, "0"), f"start after review failed: {st}"
         assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "RUNNING"
         inject_user_token(page, "admin", ADMIN_PASSWORD)
@@ -200,13 +188,10 @@ def test_cluster_upgrade_dual_review(page, collectors):
         if reviewer_created:
             sql_query(f"DELETE FROM tp_user_role WHERE user_id IN (SELECT id FROM tp_user WHERE username = '{reviewer}')")
             sql_query(f"DELETE FROM tp_user WHERE username = '{reviewer}'")
-        if key_strict:
-            sql_query(f"UPDATE tp_sys_config SET config_value='0' WHERE config_key='{KEY}'")
         left = [
             sql_query(f"SELECT count(*) FROM tp_upgrade_plan WHERE id={plan_id}" if plan_id is not None else "SELECT 0"),
             sql_query(f"SELECT count(*) FROM tp_cluster_component WHERE node_id='{node_id}'"),
             sql_query(f"SELECT count(*) FROM tp_release_manifest WHERE version='{manifest_version}'"),
             sql_query(f"SELECT count(*) FROM tp_user WHERE username='{reviewer}'"),
-            sql_query(f"SELECT config_value FROM tp_sys_config WHERE config_key='{KEY}'"),
         ]
-        assert left == ["0", "0", "0", "0", "0"], f"teardown residue: {left}"
+        assert left == ["0", "0", "0", "0"], f"teardown residue: {left}"

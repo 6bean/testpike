@@ -10,11 +10,11 @@ import { parseErrorGuidance, buildGuidanceHtml, escapeHtml } from '../../src/uti
 describe('parseErrorGuidance - R63 split', () => {
   it('splits a fully-formed guidance sentence (action word + path literal)', () => {
     const { reason, guidance } = parseErrorGuidance(
-      'LLM 服务未配置，无法发起分析。下一步：可在「系统设置 → AI 配置」打开参数 ai.llm.redact-enabled 后重试',
+      'LLM 服务未配置，无法发起分析。下一步：可在「系统设置 → AI 配置」打开参数 ai.doc.image-digest.enabled 后重试', // no-cjk-keep: pins the production Chinese guidance shape the parser must split (R83 locale track)
     )
     expect(reason).toContain('LLM 服务未配置')
     expect(guidance).toContain('「系统设置 → AI 配置」')
-    expect(guidance).toContain('ai.llm.redact-enabled')
+    expect(guidance).toContain('ai.doc.image-digest.enabled')
   })
 
   it('bare error without any pointer keeps guidance empty (slot must not render)', () => {

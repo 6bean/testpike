@@ -4,7 +4,16 @@ import subprocess
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, sql_query as sql, MOUNT_BUDGET_MS, DEMO_BASE_URL
+from conftest import (
+    BASE_URL,
+    DEMO_BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    inject_token,
+    nav_to,
+    sql_query as sql,
+)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 BATCH_MENU = "执行批次"
@@ -74,7 +83,7 @@ def test_i2_batch_start_flow(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(4, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-start-btn"]')).to_be_visible()
 
-        page.locator('[data-test="batch-start-btn"]').click()
+        click_after_mount(page.locator('[data-test="batch-start-btn"]'))
         box = page.locator('.el-message-box')
         expect(box).to_be_visible(timeout=5000)
         expect(box).to_contain_text("确认启动批次")

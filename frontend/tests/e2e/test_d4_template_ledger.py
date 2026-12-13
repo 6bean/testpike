@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to, sql_query
+from conftest import BASE_URL, assert_no_errors, nav_to, sql_query, click_after_mount
 
 PAGE_ROOT = '[data-test="prompt-tpl-page"]'
 TABLE = '[data-test="prompt-tpl-table"]'
@@ -92,6 +92,7 @@ def test_d4_template_version_rollback_promote(logged_in, collectors, uniq):
     page = logged_in
     name = f"e2e-tpl-{uniq}"
     domain = f"用例生成E2E{uniq}"
+    seeded_verdict_id = ""
     try:
         nav_to(page, "Prompt 模板管理", "/prompt-templates",
                PAGE_ROOT, submenu="AI 能力")
@@ -109,7 +110,7 @@ def test_d4_template_version_rollback_promote(logged_in, collectors, uniq):
         expect(page.locator(f'{TABLE} tbody tr.el-table__row')).to_have_count(2)
         expect(page.locator(f'{TABLE} tbody tr.el-table__row').first).to_contain_text("v2")
 
-        _row(page, 1).locator('[data-test="prompt-tpl-rollback"]').click()
+        click_after_mount(_row(page, 1).locator('[data-test="prompt-tpl-rollback"]'))
         _confirm_box(page)
         expect(page.locator(".el-message--success").first).to_be_visible(timeout=8000)
         expect(page.locator(f'{TABLE} tbody tr.el-table__row')).to_have_count(3)
@@ -120,6 +121,28 @@ def test_d4_template_version_rollback_promote(logged_in, collectors, uniq):
             "FROM tp_prompt_template "
             f"WHERE name='{name}' AND domain='{domain}' AND version=3")
         assert rb.strip() == "t", f"回滚来源库面取证失败: rollback_to≠v1 行 id（{rb}）"
+
+        # Promotion admission is fail-closed on a passing golden replay
+        # verdict (gate landed with the golden-pack batch): seed the verdict
+        # for the v2 row over the shared channel shape, then assert the
+        # promote succeeds and purge the fixture row in teardown.
+        v2_id = sql_query(
+            "SELECT id FROM tp_prompt_template "
+            f"WHERE name='{name}' AND domain='{domain}' AND version=2")
+        v1_id = sql_query(
+            "SELECT id FROM tp_prompt_template "
+            f"WHERE name='{name}' AND domain='{domain}' AND version=1")
+        seeded_verdict_id = sql_query(
+            "INSERT INTO tp_ai_golden_drift_verdict (template_domain, "
+            "template_name, candidate_version_id, control_version_id, "
+            "pack_name, pack_version, snapshot_digest, sample_total, "
+            "drifted_count, drift_percent_pp, threshold_pp, pass_flag, "
+            "note, comparison_kind) VALUES ("
+            f"'{domain}', '{name}', {v2_id}, {v1_id}, 'e2e-d4-pack', 1, "
+            "'0' || repeat('0', 63), 20, 0, 0.00, 15, 1, "
+            "'e2e admission fixture', 'template') RETURNING id"
+        ).splitlines()[0].strip()
+        assert seeded_verdict_id.isdigit(), f"verdict seed failed: {seeded_verdict_id}"
 
         _row(page, 2).locator('[data-test="prompt-tpl-promote"]').click()
         _confirm_box(page)
@@ -135,6 +158,12 @@ def test_d4_template_version_rollback_promote(logged_in, collectors, uniq):
         assert_no_errors(collectors, "D4 模板管理页")
     finally:
         sql_query(f"DELETE FROM tp_prompt_template WHERE name='{name}'")
-        residue = sql_query(
-            f"SELECT count(*) FROM tp_prompt_template WHERE name='{name}'")
-        assert int(residue) == 0, f"模板族残留未清: {residue}"
+        if seeded_verdict_id.isdigit():
+            sql_query("DELETE FROM tp_ai_golden_drift_verdict "
+                      f"WHERE id={seeded_verdict_id}")
+        residue = (
+            sql_query(f"SELECT count(*) FROM tp_prompt_template WHERE name='{name}'"),
+            sql_query("SELECT count(*) FROM tp_ai_golden_drift_verdict "
+                      "WHERE template_domain='" + domain + "'"),
+        )
+        assert residue == ("0", "0"), f"fixture residue: {residue}"

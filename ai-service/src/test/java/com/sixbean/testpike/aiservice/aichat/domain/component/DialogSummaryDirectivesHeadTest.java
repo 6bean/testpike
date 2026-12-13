@@ -27,23 +27,17 @@ class DialogSummaryDirectivesHeadTest {
 
     @Test
     void publishedTemplateRowReplacesBuiltinContractAndClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, DialogRollingSummary.KEY_DIRECTIVES_ENABLED,
-                DialogRollingSummary.TEMPLATE_NAME, DialogRollingSummary.TEMPLATE_DOMAIN,
-                summariser::behaviorDirectivesHead, CONTRACT_PREFIX);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, DialogRollingSummary.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, DialogRollingSummary.TEMPLATE_NAME,
+                DialogRollingSummary.TEMPLATE_DOMAIN,
                 summariser::behaviorDirectivesHead, CONTRACT_PREFIX);
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, DialogRollingSummary.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, DialogRollingSummary.TEMPLATE_NAME,
+                DialogRollingSummary.TEMPLATE_DOMAIN,
                 summariser::behaviorDirectivesHead, CONTRACT_PREFIX);
     }
 }

@@ -101,8 +101,9 @@ def test_write_tool_confirm_roundtrip(logged_in, collectors, api_client, uniq):
                 timeout=30000) as gate_info:
             page.click('[data-test="tool-invoke-exec"]')
         gate_body = (gate_info.value.json() or {})
-        assert gate_body.get("code") == "40001" and "人工确认" in (gate_body.get("msg") or ""), \
-            f"未确认应 40001 人话「人工确认」: {gate_body}"
+        assert gate_body.get("code") == "40001" \
+            and gate_body.get("message_key") == "tool.run.writeNeedsTicket", \
+            f"unconfirmed invoke must be refused 40001 with key tool.run.writeNeedsTicket: {gate_body}"
         confirm = page.locator('[data-test="tool-confirm-dialog"]')
         expect(confirm).to_be_visible(timeout=5000)
         expect(page.locator('[data-test="tool-confirm-body"]')).to_contain_text(name)
@@ -137,8 +138,9 @@ def test_write_tool_confirm_roundtrip(logged_in, collectors, api_client, uniq):
         rr = api_client.post(f"/tools/{tid}/invoke",
                              {"input": '{"q":"ui-1"}', "confirmToken": token})
         rb = rr.json()
-        assert rb.get("code") == "40001" and "无效或已过期" in (rb.get("msg") or ""), \
-            f"重放同票应拒: {rb}"
+        assert rb.get("code") == "40001" \
+            and rb.get("message_key") == "tool.confirm.invalid", \
+            f"replayed token must be refused 40001 with key tool.confirm.invalid: {rb}"
         assert _trace_cnt(tid) == "1", "重放拒后留痕不涨"
 
         collectors["network_4xx"] = [

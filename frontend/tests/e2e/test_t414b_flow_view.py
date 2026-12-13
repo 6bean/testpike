@@ -7,7 +7,10 @@ from conftest import (
     pick_apitest_collection,
     pick_project_in_header,
 )
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -80,7 +83,7 @@ def test_t414b_flow_view_order_badges_window(page, collectors, api_client, uniq)
         )
 
         # --- 1. mutual exclusion: the flow pane replaces the browse rows
-        page.locator('[data-test="apitest-flow-flow-btn"]').click()
+        click_after_mount(page.locator('[data-test="apitest-flow-flow-btn"]'))
         expect(page.locator('[data-test="apitest-flow-pane"]')).to_be_visible()
         expect(page.locator('[data-test="apitest-request-rows"]')).to_have_count(0)
 

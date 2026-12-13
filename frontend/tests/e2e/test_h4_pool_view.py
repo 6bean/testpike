@@ -6,7 +6,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, API_ORIGIN, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS, sql_query as sql
+from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS, sql_query as sql, click_after_mount
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -33,16 +33,16 @@ def test_h4_pool_view_page(page, collectors):
     h = {"Authorization": f"Bearer {token}"}
     suffix = uuid.uuid4().hex[:6]
     pid = pool_id = bid = None
-    api = httpx.Client(base_url=API_ORIGIN, timeout=30, headers=h)
+    api = httpx.Client(base_url=API_BASE, timeout=30, headers=h)
     try:
         open_journey_leaf(page, "menu-executor-pools", "system")
         expect(page.locator('[data-test="pool-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-        pid = api.post("/api/v1/projects",
+        pid = api.post("/projects",
                        json={"name": f"池E2E项目{suffix}", "code": f"H4E{suffix}"}).json()["data"]
-        api.put(f"/api/v1/projects/{pid}",
+        api.put(f"/projects/{pid}",
                 json={"name": f"池E2E项目{suffix}", "poolQuotaPct": 33}).json()
-        tag = api.post("/api/v1/tags",
+        tag = api.post("/tags",
                        json={"projectId": pid, "name": f"池E2E{suffix}", "type": 7}).json()["data"]
         pool_id = tag["id"]
 
@@ -57,11 +57,11 @@ def test_h4_pool_view_page(page, collectors):
         expect(proj_table).to_contain_text("0")
         expect(proj_table).not_to_contain_text("-1")
 
-        env = api.post(f"/api/v1/projects/{pid}/envs",
+        env = api.post(f"/projects/{pid}/envs",
                        json={"name": f"池E2E环境{suffix}", "envType": 2,
                              "baseUrl": "http://localhost:8899", "endTypes": "web",
                              "versionSnapshot": f"build-{suffix}"}).json()["data"]
-        cid = api.post("/api/v1/cases", headers=h, json={
+        cid = api.post("/cases", headers=h, json={
             "projectId": pid, "title": f"池E2E任务{suffix}", "precondition": "无",
             "expectedResult": "符合预期", "priority": 1, "confidence": 2,
             "endType": "web", "status": 3, "phase": 2,
@@ -69,11 +69,11 @@ def test_h4_pool_view_page(page, collectors):
         sql("INSERT INTO tp_script (case_id, schema_version, action_json, status, generated_by) "
             f"VALUES ({cid}, 'v2', '{{\"steps\":[]}}', 1, 1) "
             "ON CONFLICT (case_id) DO UPDATE SET action_json = EXCLUDED.action_json")
-        batch = api.post("/api/v1/batches", json={
+        batch = api.post("/batches", json={
             "projectId": pid, "name": f"池E2E批{suffix}", "envId": env,
             "caseIds": [cid], "poolTagId": pool_id}).json()["data"]
         bid = batch["id"] if isinstance(batch, dict) else batch
-        api.post(f"/api/v1/batches/{bid}/start")
+        api.post(f"/batches/{bid}/start")
 
         page.locator('[data-test="pool-refresh"]').first.click()
         expect(card).to_contain_text("1", timeout=5000)
@@ -84,12 +84,12 @@ def test_h4_pool_view_page(page, collectors):
         expect(page.locator(f'[data-test="pool-card-{pool_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'[data-test="pool-projects-{pool_id}"]')).to_contain_text("0 / 1")
 
-        b = api.get(f"/api/v1/batches/{bid}").json()["data"]
-        api.post(f"/api/v1/batches/{bid}/cancel", params={"version": b["version"]})
-        api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+        b = api.get(f"/batches/{bid}").json()["data"]
+        api.post(f"/batches/{bid}/cancel", params={"version": b["version"]})
+        api.delete(f"/projects/{pid}/purge", params={"force": "true"})
         pool_id_gone = pool_id
         pool_id = None
-        page.locator('[data-test="pool-refresh"]').first.click()
+        click_after_mount(page.locator('[data-test="pool-refresh"]').first)
         expect(page.locator(f'[data-test="pool-card-{pool_id_gone}"]')).to_have_count(0, timeout=8000)
         time.sleep(1)
         left = sql(f"SELECT count(*) FROM tp_exec_task WHERE project_id={pid}")
@@ -99,7 +99,7 @@ def test_h4_pool_view_page(page, collectors):
     finally:
         if pid:
             try:
-                api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+                api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             except Exception:
                 pass
         if pool_id:

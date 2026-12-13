@@ -441,7 +441,7 @@ class ChatUserImageResolverTest {
         // and the model can thread the exact value back into register.
         assertTrue(block.contains("【DevTools 面板解析摘要】暂存凭证 "
                 + "550e8400-e29b-41d4-a716-446655440000（stagingToken 填此值）"), block);
-        assertEquals(block, RedactGate.redactOutbound("1", null, block),
+        assertEquals(block, RedactGate.redactOutbound(null, block),
                 "the panel summary must pass the redaction gate untouched");
         assertTrue(block.contains("cookie SESSION @ .example.com（已标红）"), block);
         assertTrue(block.contains("另有 2 行取值疑似被列宽截断"), block);

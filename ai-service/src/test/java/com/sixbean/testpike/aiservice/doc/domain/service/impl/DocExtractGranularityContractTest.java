@@ -7,17 +7,17 @@ import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContract;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
- * The extraction face must ride the requirement-granularity block: shipped
- * default ON, the block text is byte-identical to the single-source piece and
- * sits after the recall paragraph, before input isolation; the OFF state keeps
- * zero bytes of it so the legacy prompt stays reproducible.
+ * The extraction face must ride the requirement-granularity block: after the
+ * governance key was retired the block is always appended, byte-identical to
+ * the single-source piece, and sits after the recall paragraph, before input
+ * isolation, with zero governance reads.
  */
 class DocExtractGranularityContractTest {
 
@@ -27,10 +27,7 @@ class DocExtractGranularityContractTest {
             new ObjectMapper());
 
     @Test
-    void granularityBlockRidesThePromptOnTheShippedDefault() {
-        when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn(null);
-
+    void granularityBlockAlwaysRidesThePromptTailFromTheSharedSource() {
         String prompt = service.buildSystemPrompt();
         String block = RequirementGranularityContract.block(RequirementGranularityContract.Face.REQUIREMENT);
 
@@ -39,30 +36,6 @@ class DocExtractGranularityContractTest {
                 "granularity follows the recall paragraph");
         assertTrue(prompt.indexOf(block) < prompt.indexOf("【输入隔离】"),
                 "input isolation keeps the last slot");
-    }
-
-    @Test
-    void switchOffInjectsZeroGranularityBytes() {
-        when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn("false");
-
-        String prompt = service.buildSystemPrompt();
-
-        assertFalse(prompt.contains("【产出粒度】"), "off state carries no granularity text");
-        assertFalse(prompt.contains(RequirementGranularityContract.CLAUSE_ATOMIC_JUDGEMENT),
-                "off state is byte-identical to the legacy instruction face");
-    }
-
-    @Test
-    void promptGenerationMovesWhenTheGranularityFaceIsEdited() {
-        when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn("true");
-        String on = service.promptGeneration();
-        when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn("false");
-        String off = service.promptGeneration();
-
-        assertEquals(12, on.length(), "generation tag width stays fixed");
-        assertFalse(on.equals(off), "instruction face change must re-burn the caches");
+        verify(coreGateway, never()).getSysConfig(anyString());
     }
 }

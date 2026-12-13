@@ -264,6 +264,19 @@ executor; API/web journeys run without any device.
 
 ## Quick Start
 
+### 0. Fastest path: released images (no build)
+
+Every service is published as a container image, so a first run needs no JDK, Node or Maven:
+
+```bash
+cp .env.example .env
+TP_IMAGE_PREFIX=ghcr.io/6bean/testpike TP_IMAGE_TAG=latest \
+  docker compose --profile app up -d
+```
+
+Then open `http://localhost:18080` and sign in as `admin` with `ADMIN_INIT_PASSWORD` from your
+`.env`. Building from source (sections 1–3) remains the path when you want to change the code.
+
 ### 1. Infrastructure (Docker)
 
 ```bash

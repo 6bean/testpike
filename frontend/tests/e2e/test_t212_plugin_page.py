@@ -2,6 +2,7 @@
 import re
 
 from conftest import BASE_URL, assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -23,7 +24,7 @@ def _open_plugin_tab(page, pid, reload=False):
     else:
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
     page.wait_for_selector('[data-test="env-table"]', timeout=MOUNT_BUDGET_MS)
-    page.click('.el-tabs__item:has-text("插件装配")')
+    click_after_mount(page.locator('.el-tabs__item:has-text("插件装配")'))  # no-cjk-keep: rendered UI text is the assertion target
     page.wait_for_selector('[data-test="plugin-applied-table"]', timeout=8000)
 
 

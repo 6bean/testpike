@@ -17,7 +17,10 @@ from conftest import (
     mk_tester,
     sql_query,
 )
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 
@@ -115,7 +118,7 @@ def test_r2_logout_revokes_both_tokens(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
 
-        page.locator(".user-info").click()
+        click_after_mount(page.locator(".user-info"))
         page.locator('.el-dropdown-menu__item:has-text("退出登录")').click()
         page.locator('.el-message-box__btns button:has-text("退出")').click()
         expect(page.locator('[data-test="login-submit"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)

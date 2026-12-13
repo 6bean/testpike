@@ -1,0 +1,11 @@
+-- R87-C: retire the structured-output hot door switch.
+-- With the door off a capable endpoint dropped the json_schema response_format
+-- block, so a malformed model answer parsed into a half-filled case instead of
+-- failing loudly: the off shape degraded quality silently. Schema-constrained
+-- decoding is now driven by the per-model capability row alone
+-- (tp_llm_config.structured_output, a legitimate data opt-out, stays). No
+-- reader consults this key anymore (the L2 retirement probe pins the
+-- never-read shape).
+-- Flyway is not wired in this project: apply manually (DBA path), then
+-- regenerate db/schema-init.sql with tools/ops/gen_schema_init.sh.
+DELETE FROM tp_sys_config WHERE config_key='ai.gen.structured-output.enabled';

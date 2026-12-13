@@ -54,7 +54,8 @@ public class CaliberBlockRunner {
                 case "toTime" -> params.put(p, toTime);
                 default -> throw new ServiceException(
                         "report snapshot does not carry caliber param: " + code + "." + p
-                                + " (registry param needs explicit snapshot wiring)",
+                                + " - please check the caliber registry wiring for this code and"
+                                + " re-generate the snapshot from the report center page",
                         BizErrorCode.INTERNAL_ERROR).withMessageKey("report.scope.code_unsupported", code, p);
             }
         }

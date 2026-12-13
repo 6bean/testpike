@@ -58,14 +58,6 @@ class GoalEchoGateTest {
     }
 
     @Test
-    void gateKeepsEchoOnUnlessExplicitlyClosed() {
-        assertTrue(GoalEchoGate.enabled(null));
-        assertTrue(GoalEchoGate.enabled("garbage"));
-        assertFalse(GoalEchoGate.enabled("0"));
-        assertFalse(GoalEchoGate.enabled("false"));
-    }
-
-    @Test
     void clarifyRoundWithEchoLineIsDetectedAsConflict() {
         assertFalse(GoalEchoGate.clarifyRoundConflict(null));
         assertFalse(GoalEchoGate.clarifyRoundConflict("Restated goal: which project?"));

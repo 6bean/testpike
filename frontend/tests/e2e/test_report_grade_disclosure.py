@@ -11,7 +11,15 @@ Runs against real services on this chain's slot; no mocks (R3/R70).
 """
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, add_member, assert_no_errors, mk_tester, sql_query, MOUNT_BUDGET_MS
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    add_member,
+    assert_no_errors,
+    click_after_mount,
+    mk_tester,
+    sql_query,
+)
 
 # Five cases spread over the axis: grade 0 once, 1 twice, 2 once, 3 once.
 GRADES = [0, 1, 1, 2, 3]
@@ -79,7 +87,7 @@ def _open_drawer(page, api, pid, report_id):
         "localStorage.setItem('tp_onboarding_dismissed', '1') }" % token)
     page.goto(f"{BASE_URL}/#/test-report?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="test-report-page"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="report-title-link"]').first.click()
+    click_after_mount(page.locator('[data-test="report-title-link"]').first)
     expect(page.locator('[data-test="report-detail-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 

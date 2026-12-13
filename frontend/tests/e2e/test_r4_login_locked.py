@@ -3,10 +3,11 @@ import re
 
 import httpx
 from conftest import (
-    MOUNT_BUDGET_MS,
     API_BASE,
+    MOUNT_BUDGET_MS,
     TESTER_PASSWORD,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
     mk_tester,
     sql_query,
@@ -60,7 +61,7 @@ def test_r4_login_locked_notification(page, collectors, api_client, uniq):
         expect(row).to_contain_text("修改密码")
         expect(row).to_contain_text(username)
 
-        page.locator('[data-test="notif-type-filter"]').click()
+        click_after_mount(page.locator('[data-test="notif-type-filter"]'))
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("账号锁定告警"):visible').first.click()
         page.locator('[data-test="notif-search"]').click()
         rows = page.locator('[data-test="notif-table"] tbody tr')

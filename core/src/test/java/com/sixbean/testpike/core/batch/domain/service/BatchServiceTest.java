@@ -610,28 +610,17 @@ class BatchServiceTest {
         withScript(mockCase.id());
         BatchInfo b1 = batchService.create(1L, createInput(pid, "mock批", env, List.of(mockCase.id())));
 
-        // dev DB seeds mock.exit-plan.forbid=1 (V228) — refusal is the default posture
+        // The exit-plan mock ban is unconditional after the R87-A switch retirement.
         ServiceException ex = assertThrows(ServiceException.class, () -> batchService.start(1L, b1.id()));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("mock.exit-plan.forbid"), ex.getMessage());
         assertTrue(ex.getMessage().contains("真实"), ex.getMessage());
         assertEquals(0, taskCount(b1.id()), "拒单零副作用（不建任务）");
 
-        // key=0 (hot config change) = allow; existing behavior zero-drift when disabled
-        com.sixbean.testpike.core.config.api.dto.ConfigInfo cur = configService.list("接口仿真").stream()
-                .filter(c -> "mock.exit-plan.forbid".equals(c.configKey())).findFirst().orElseThrow();
-        configService.update(1L, cur.id(), new com.sixbean.testpike.core.config.api.dto.ConfigInput(
-                "mock.exit-plan.forbid", "0", cur.groupName(), cur.valueType(), 0, cur.description()));
-        try {
-            BatchStartResult r = batchService.start(1L, b1.id());
-            assertTrue(r.status() == 2 || r.status() == 4, "停用后照常启动：" + r.status());
-            assertEquals(1, taskCount(b1.id()), "停用后任务入队");
-        } finally {
-            configService.update(1L, cur.id(), new com.sixbean.testpike.core.config.api.dto.ConfigInput(
-                    "mock.exit-plan.forbid", "1", cur.groupName(), cur.valueType(), 0, cur.description()));
-        }
+        // relaunch stays refused: no hot config row can open the gate any more
+        assertThrows(ServiceException.class, () -> batchService.start(1L, b1.id()));
+        assertEquals(0, taskCount(b1.id()), "refusal replay keeps zero side effects");
 
-        // gate back on: a batch without mock-bound members launches untouched
+        // a batch without mock-bound members launches untouched (ban keys on mock usage only)
         long c2 = createCase(pid, "真实用例", "web");
         approve(c2);
         withScript(c2);

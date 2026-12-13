@@ -1,6 +1,5 @@
 package com.sixbean.testpike.core.document.domain.component;
 
-import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -15,82 +14,21 @@ public class MarkdownChunkSplitter {
 
  
     static final int CHUNK_CHAR_BUDGET = 480;
-    static final String TABLE_ATOMIC_ENABLED_KEY = "ai.doc.table-atomic.enabled";
-
     private static final Logger log = LoggerFactory.getLogger(MarkdownChunkSplitter.class);
     /** Width reserved for the continuation marker line when packing one table shard. */
     private static final int CONTINUATION_MARKER_RESERVE = 12;
-
-    private final SystemConfigReader systemConfigReader;
-
-    public MarkdownChunkSplitter(SystemConfigReader systemConfigReader) {
-        this.systemConfigReader = systemConfigReader;
-    }
 
     
     private static final int CHAPTER_MAX_LEN = 200;
 
     
     /**
-     * Dispatch: table-atomic on (factory default) groups pipe tables and fenced
-     * blocks into indivisible units; off keeps the legacy character-level split
-     * byte for byte as the rollback channel.
+     * Table-atomic chunking (factory behaviour since the retirement of
+     * its switch): pipe tables and fenced blocks group into indivisible
+     * units so retrieval never sees a mid-row cut.
      */
     public List<ChunkPiece> split(String text) {
-        if (!systemConfigReader.getBoolean(TABLE_ATOMIC_ENABLED_KEY, true)) {
-            return splitLegacy(text);
-        }
         return splitAtomic(text);
-    }
-
-    private List<ChunkPiece> splitLegacy(String text) {
-        List<ChunkPiece> pieces = new ArrayList<>();
-        if (text == null || text.isBlank()) {
-            return pieces;
-        }
-        String[] headings = new String[7];
-        StringBuilder pending = new StringBuilder();
-        String pendingChapter = null;
-        int currentLevel = 0;
-
-        for (String block : text.replace("\r\n", "\n").replace('\r', '\n')
-                .split("\n{2,}|(?<!\n)\n(?!\n)")) {
-            String trimmed = block.strip();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-            int level = headingLevel(trimmed);
-            if (level > 0) {
-                pendingChapter = flush(pieces, pendingChapter, pending);
-                String title = trimmed.substring(level).strip();
-                headings[level] = title;
-                for (int deeper = level + 1; deeper <= 6; deeper++) {
-                    headings[deeper] = null;
-                }
-                currentLevel = level;
-                continue;
-            }
-            String chapter = chapterOf(headings);
-            if (pending.length() > 0 && (!Objects.equals(chapter, pendingChapter)
-                    || pending.length() + trimmed.length() > CHUNK_CHAR_BUDGET)) {
-                pendingChapter = flush(pieces, pendingChapter, pending);
-            }
-            if (pendingChapter == null) {
-                pendingChapter = chapter;
-            }
-            if (trimmed.length() > CHUNK_CHAR_BUDGET) {
-                pendingChapter = flush(pieces, pendingChapter, pending);
-                pendingChapter = chapter;
-                appendResplit(pieces, chapter, trimmed);
-                continue;
-            }
-            if (pending.length() > 0) {
-                pending.append("\n");
-            }
-            pending.append(trimmed);
-        }
-        flush(pieces, pendingChapter, pending);
-        return pieces;
     }
 
     
@@ -240,7 +178,7 @@ public class MarkdownChunkSplitter {
         return pieces;
     }
 
-    /** Accumulation semantics shared with the legacy path (same flush and resplit order). */
+    /** Accumulation semantics for plain blocks (same flush and resplit order). */
     private static String contribute(List<ChunkPiece> pieces, String[] headings,
             StringBuilder pending, String pendingChapter, String block) {
         String chapter = chapterOf(headings);

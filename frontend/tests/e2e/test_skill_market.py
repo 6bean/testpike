@@ -7,6 +7,7 @@ from conftest import (MOUNT_BUDGET_MS,
     nav_to,
     sql_query,
 )
+from conftest import fill_after_mount
 from playwright.sync_api import expect
 
 
@@ -93,7 +94,7 @@ def test_skill_market_download_count_and_import(logged_in, collectors, api_clien
         expect(page.locator('[data-test="market-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert int(sql_query(
             f"SELECT download_count FROM tp_skill WHERE id={sid}")) == 1, "下载计数未持久化（DB）"
-        page.fill('[data-test="market-keyword"]', name)
+        fill_after_mount(page.locator('[data-test="market-keyword"]'), name)
         page.click('[data-test="market-search"]')
         row = page.locator('[data-test="market-table"] tbody tr').filter(has_text=name).first
         expect(row).to_be_visible(timeout=8000)

@@ -9,7 +9,11 @@ import tempfile
 import threading
 
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import (
+    BASE_URL,
+    assert_no_errors,
+    click_after_mount,
+)
 from playwright.sync_api import expect
 
 P12 = os.path.normpath(os.path.join(
@@ -94,7 +98,7 @@ def test_w1a_cert_card_badge_probe_reload(logged_in, collectors, cert_env_projec
 
     with page.expect_response(
         lambda r: r.request.method == "POST" and f"/envs/{env_id}/health" in r.url) as resp_info:
-        page.locator('[data-test="env-health-probe"]').click()
+        click_after_mount(page.locator('[data-test="env-health-probe"]'))
     body = resp_info.value.json()
     assert str(body.get("code")) == "0", f"探测失败: {str(body)[:200]}"
 

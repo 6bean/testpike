@@ -20,7 +20,7 @@ import re
 
 import psycopg2
 import pytest
-from conftest import assert_no_errors, llm_row_action, nav_to
+from conftest import assert_no_errors, fill_after_mount, llm_row_action, nav_to
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -205,6 +205,9 @@ def test_adopt_from_row_opens_ledger_and_empty_state_points_key(
     ledger_ids = _seed_namespace(f"ut-drift-{uniq}x", rows_per_route=10)
     try:
         nav_to(page, "大模型配置", "/llm-configs", "[data-test='llm-config-page']", submenu="系统管理")
+        # Row verbs live behind page-level search+paging (20/page); gate through
+        # the search box so the model row is pinned into view deterministically.
+        fill_after_mount(page.locator("[data-test='llm-search-input']"), name)
         row = page.locator("[data-test='llm-table'] .el-table__body tr.el-table__row",
                            has_text=name).first
         expect(row).to_be_visible()

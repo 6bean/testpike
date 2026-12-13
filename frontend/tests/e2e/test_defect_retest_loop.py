@@ -25,6 +25,7 @@ from conftest import (
     assert_no_errors,
     inject_user_token,
 )
+from conftest import click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -89,7 +90,7 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
 
         row = page.locator(".el-table__row", has_text=title).first
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        row.locator('[data-test="defect-title-link"]').click()
+        click_after_mount(row.locator('[data-test="defect-title-link"]'))
 
         drawer = page.locator('[data-test="defect-detail-drawer"]')
         expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)

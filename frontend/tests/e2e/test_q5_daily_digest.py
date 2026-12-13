@@ -11,6 +11,7 @@ from conftest import (MOUNT_BUDGET_MS, core_base_url,
     mk_tester,
     sql_query,
 )
+from conftest import click_after_mount
 
 CORE_BASE = core_base_url()
 
@@ -24,7 +25,7 @@ def _scan():
 def _goto_prefs_tab(page):
     page.goto(page.url.split("#")[0] + "#/notifications", wait_until="domcontentloaded")
     expect(page.locator('[data-test="notif-center-page"]')).to_be_visible(timeout=15000)
-    page.get_by_role("tab", name="订阅设置").click()
+    click_after_mount(page.get_by_role("tab", name="订阅设置"))  # no-cjk-keep: rendered UI text is the assertion target
     expect(page.locator('[data-test="pref-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 

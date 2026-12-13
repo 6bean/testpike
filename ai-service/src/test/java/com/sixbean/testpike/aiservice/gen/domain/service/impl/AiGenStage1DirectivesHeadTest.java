@@ -34,8 +34,6 @@ class AiGenStage1DirectivesHeadTest {
 
     @Test
     void publishedTemplateRowReplacesBuiltinContractAndKeepsLanguageInstruction() {
-        when(coreGateway.getSysConfig(AiGenServiceImpl.KEY_STAGE1_DIRECTIVES_ENABLED))
-                .thenReturn("1");
         String published = "用例生成指令（模板页定制口径），保留 STAGE1_CASE 标记与 JSON 输出要求。";
         when(coreGateway.promptTemplateLatestByStatus(
                 AiGenServiceImpl.STAGE1_TEMPLATE_NAME,
@@ -51,26 +49,11 @@ class AiGenStage1DirectivesHeadTest {
         assertTrue(head.contains("繁体中文"), "语言指令随任务保留: " + head);
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
                 "内核不变量恰一次: " + head);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        when(coreGateway.getSysConfig(AiGenServiceImpl.KEY_STAGE1_DIRECTIVES_ENABLED))
-                .thenReturn("0");
-
-        String head = service.stage1DirectivesHead("zh-CN");
-
-        verify(coreGateway, never()).promptTemplateLatestByStatus(any(), any(), anyInt());
-        assertTrue(head.contains("你是资深测试工程师"), "关态=内置契约头: " + head);
-        assertTrue(head.contains("简体中文"), "关态头保留语言指令: " + head);
-        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
-                "内核不变量恰一次: " + head);
+        verify(coreGateway, never()).getSysConfig("ai.gen.stage1-directives.enabled");
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        when(coreGateway.getSysConfig(AiGenServiceImpl.KEY_STAGE1_DIRECTIVES_ENABLED))
-                .thenReturn(null);
         when(coreGateway.promptTemplateLatestByStatus(any(), any(), anyInt()))
                 .thenThrow(new RuntimeException("core template endpoint unavailable"));
 

@@ -3,11 +3,13 @@ import json
 import re
 import httpx
 import pytest
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     TESTER_PASSWORD,
     add_member,
     assert_no_errors,
+    click_after_mount,
     core_base_url,
     inject_token,
     inject_user_token,
@@ -17,6 +19,7 @@ from conftest import (MOUNT_BUDGET_MS,
     seed_project,
     sql_query,
 )
+from conftest import press_after_mount
 from playwright.sync_api import expect
 from test_selection_ask_and_palette_ask import _seed_case
 from test_landing_row_focus_spectrum import DEAD_CASE_ID, _warm_case_detail
@@ -76,7 +79,7 @@ def test_pinned_panel_badge_counts_undecided_and_one_key_reaches_review(page, co
 
         # Show every seeded row at once, then check them all through the
         # header select-all (the panel must survive the worst scale).
-        page.locator('[data-test="case-pagination"] .el-pagination__sizes .el-select').click()
+        click_after_mount(page.locator('[data-test="case-pagination"] .el-pagination__sizes .el-select'))
         # Scope to the open dropdown only: a page-wide item locator also
         # matches stale hidden options of other selects (they carry
         # aria-selected=true), which never become visible and stall the click.
@@ -220,8 +223,7 @@ def test_review_deep_link_names_a_missing_case_honestly(page, collectors, api_cl
         expect(box.locator(".el-message-box__message")).to_contain_text(str(missing_id))
         confirm = box.locator(".el-message-box__btns .el-button--primary")
         expect(confirm).to_have_text("打开用例详情")
-        confirm.focus()
-        page.keyboard.press("Enter")
+        press_after_mount(confirm, "Enter")
         expect(page).to_have_url(
             re.compile(rf"#/cases/{missing_id}$"), timeout=15000)
         expect(page.locator('[data-test="case-load-error"]')).to_be_visible(timeout=15000)

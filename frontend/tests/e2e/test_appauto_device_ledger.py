@@ -63,10 +63,10 @@ def test_device_ledger_shows_auto_discovered_emulator(page, collectors):
     )
 
     h = {"Authorization": f"Bearer {token}"}
-    api = httpx.Client(base_url=API_BASE.rsplit("/api/v1", 1)[0], timeout=30, headers=h)
+    api = httpx.Client(base_url=API_BASE, timeout=30, headers=h)
     suffix = uuid.uuid4().hex[:6]
     pid = api.post(
-        "/api/v1/projects",
+        "/projects",
         json={"name": f"ledger-e2e-{suffix}", "code": f"LDG{suffix}"},
     ).json()["data"]
     assert pid, "throwaway project was not created"
@@ -123,7 +123,7 @@ def test_device_ledger_shows_auto_discovered_emulator(page, collectors):
 
         assert_no_errors(collectors, "device-ledger-visibility")
     finally:
-        r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+        r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
         assert r.status_code == 200, f"project purge failed: {r.status_code}"
         assert (
             sql_query(

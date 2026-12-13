@@ -69,14 +69,15 @@ class DocExtractServiceImplTest {
         stubChunks(List.of(
                 chunk(1, "登录 > 账号", "用户可以使用正确的账号密码登录系统，登录成功后跳转首页。"),
                 chunk(2, "登录 > 异常", "连续五次输入错误密码，账号锁定十五分钟。")));
-        stubLlmContent("""
-                {"requirements":[
-                 {"title":"正确账号密码登录成功","acceptanceCriteria":"登录后跳转首页",
-                  "chapter":"登录 > 账号","confidence":0.9},
-                 {"title":"错误密码五次锁定","acceptanceCriteria":"锁定十五分钟",
-                  "chapter":"登录 > 异常","confidence":0.8}]}""");
+        // Evidence excerpts mirror the seeded chunk texts verbatim so the
+        // unconditional landing gate attributes every item (server-side
+        // attribution, never a model self-declaration).
+        stubLlmContent("{\"requirements\":["
+                + "{\"title\":\"正确账号密码登录成功\",\"acceptanceCriteria\":\"登录后跳转首页\","  // no-cjk-keep: zh business-content fixture
+                + "\"chapter\":\"登录 > 账号\",\"confidence\":0.9,\"evidence\":\"登录成功后跳转首页\"},"  // no-cjk-keep: zh business-content fixture
+                + "{\"title\":\"错误密码五次锁定\",\"acceptanceCriteria\":\"锁定十五分钟\","  // no-cjk-keep: zh business-content fixture
+                + "\"chapter\":\"登录 > 异常\",\"confidence\":0.8,\"evidence\":\"账号锁定十五分钟\"}]}");  // no-cjk-keep: zh business-content fixture
 
-when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)).thenReturn("false"); // recalibration: fixture excerpts are not verbatim-citable, this test pins a non-anchor plane; the landing gate stands off here (gate face is pinned by DocExtractAnchorClosedLoopTest).
         service.extract(message(null));
 
         @SuppressWarnings("unchecked")
@@ -298,7 +299,6 @@ when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)
         // + 3 grouped raw requirement calls = 6 provider calls.
         when(llmRouter.route(PROJECT_ID)).thenReturn(endpoint(1050));
         when(coreGateway.getSysConfig(ModelAdaptiveBudget.KEY_SAFETY_FACTOR)).thenReturn("0.1");
-when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)).thenReturn("false"); // recalibration: fixture excerpts are not verbatim-citable, this test pins a non-anchor plane; the landing gate stands off here (gate face is pinned by DocExtractAnchorClosedLoopTest).
         when(llmChain.chat(any(), eq(PROJECT_ID), any(LlmFallbackNotice.class), anyBoolean(), any())).thenAnswer(inv -> {
             ChatCompletionRequest r = inv.getArgument(0);
             String content = r.messages().get(0).content().contains("DOC_EXTRACT_SUMMARY_JSON")

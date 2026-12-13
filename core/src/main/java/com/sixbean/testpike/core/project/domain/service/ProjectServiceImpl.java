@@ -459,7 +459,17 @@ public class ProjectServiceImpl implements ProjectService {
         // DELETE CASCADE from the element row and leave with it; heal evidence
         // is anchored to exec tasks (cascade), not to elements, so the earlier
         // task deletes already removed it.
+        // Stale-event ledger (WE family census gap, closed 2026-12-12): besides its
+        // CASCADE element anchor it also holds a NO ACTION FK onto tp_project, so the
+        // explicit sweep goes BEFORE the element delete — deterministic for events whose
+        // element row was already removed. Site-survey ledgers share the same verdict:
+        // tp_page_write_profile / tp_site_survey_run / tp_site_profile each carry a NO
+        // ACTION project FK and no row-level path removes them with the project.
+        jdbcTemplate.update("DELETE FROM tp_web_element_stale_event WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_web_element WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM tp_page_write_profile WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM tp_site_survey_run WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM tp_site_profile WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_db_connection WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_project_env WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_project_skill WHERE project_id = ?", projectId);
@@ -512,6 +522,12 @@ public class ProjectServiceImpl implements ProjectService {
         //     re-embedding them). Chunk rows go first in bounded id batches, then the
         //     hit ledger rows that cite these documents, then the documents themselves.
         purgeKnowledgeLedger(projectId);
+        // MCP knowledge sync subscriptions (ZR batch census gap): NO ACTION FKs onto
+        // tp_project AND tp_mcp_server — the live slot log proved a purge of a project
+        // owning a subscription dies on tp_mcp_knowledge_sync_project_id_fkey (500).
+        // tp_project_tool needs no step here: its project FK is ON DELETE CASCADE
+        // (census verdict locked by ProjectPurgeFkTest).
+        jdbcTemplate.update("DELETE FROM tp_mcp_knowledge_sync WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_user_project WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", projectId);
     }

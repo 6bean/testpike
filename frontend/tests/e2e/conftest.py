@@ -126,6 +126,28 @@ MOUNT_BUDGET_MS = _env_int("TP_E2E_MOUNT_BUDGET_MS") or 20000
 FIRST_CLICK_BUDGET_MS = _env_int("TP_E2E_FIRST_CLICK_BUDGET_MS") or max(60000, MOUNT_BUDGET_MS)
 
 
+LOCALE_DIR = Path(__file__).resolve().parents[2] / "src" / "utils" / "locales"
+
+
+def locale_values(key: str):
+    """Every declared value of one locale key across both language tracks.
+
+    Reading the shipped locale files keeps wording assertions language-agnostic:
+    the UI renders whichever track is active, so tests compare against the union
+    of declared values instead of one hard-coded literal. findall (not search)
+    covers the same key declared in several bundle sections, and the double-quote
+    branch accepts escaped inner quotes.
+    """
+    values = set()
+    for name in ("zh-CN", "en-US"):
+        text = (LOCALE_DIR / f"{name}.ts").read_text(encoding="utf-8")
+        for found in re.findall(rf"^\s*{key}:\s*'([^']*)'", text, re.M):
+            values.add(found.strip())
+        for found in re.findall(rf'^\s*{key}:\s*"((?:[^"\\]|\\.)*)"', text, re.M):
+            values.add(found.replace('\\"', '"').replace("\\'", "'").strip())
+    return values
+
+
 def click_after_mount(target, timeout: int = 0):
     """Click the first real input action that follows a navigation.
 
@@ -155,6 +177,45 @@ def fill_after_mount(target, value: str, timeout: int = 0):
     budget = timeout or FIRST_CLICK_BUDGET_MS
     expect(target).to_be_visible(timeout=budget)
     target.fill(value, timeout=budget)
+
+
+def check_after_mount(target, timeout: int = 0):
+    """Check the first checkbox whose action follows a navigation.
+
+    Same cold-mount stall shape as click_after_mount: the check is dispatched
+    while the fresh mount still owns the renderer thread, so the visibility
+    wait and the check both take the shared key and specs must not restate
+    the literal (one implementation, R40).
+
+    ``target`` is a Locator on the checkbox input itself.
+    """
+    budget = timeout or FIRST_CLICK_BUDGET_MS
+    expect(target).to_be_visible(timeout=budget)
+    target.check(timeout=budget)
+
+
+def press_after_mount(target, key: str, timeout: int = 0):
+    """Keyboard-activate the first element target right after a navigation.
+
+    Locator.press focuses then dispatches, so a never-settling dialog (where a
+    pointer click retries forever) still takes the key, and both waits take
+    the shared key instead of a restated literal (one implementation, R40).
+    """
+    budget = timeout or FIRST_CLICK_BUDGET_MS
+    expect(target).to_be_visible(timeout=budget)
+    target.press(key, timeout=budget)
+
+
+def key_after_mount(page, anchor, key: str, timeout: int = 0):
+    """Dispatch a global shortcut once the fresh mount shows an anchor.
+
+    A bare page.keyboard.press can be swallowed while the cold mount is still
+    wiring its listeners, so the press waits on an interactive anchor
+    (visible = Vue rendered) through the shared key first (R40).
+    """
+    budget = timeout or FIRST_CLICK_BUDGET_MS
+    expect(anchor).to_be_visible(timeout=budget)
+    page.keyboard.press(key)
 
 # Single-source waiter for the AI generate batch channel. Submitting a
 # requirement while auto-enumerate is on (factory default) swaps the view to
@@ -235,14 +296,39 @@ def _clamp_workers(config):
     killed mid-window (2026-12-09). The clamp is hot-configurable through
     TP_E2E_MAX_WORKERS (default 2); raising it is a deliberate decision to
     spend RAM, never an accident of the ini default.
+
+    xdist 3.x accepts ``auto``/``logical`` as the declared count; resolving
+    them here keeps a hot machine from silently exceeding the cap, because
+    xdist itself only resolves them inside its own cmdline hook (i.e. after
+    this function is allowed to rewrite the value).
     """
     current = getattr(config.option, "numprocesses", None)
+    if current in ("auto", "logical"):
+        current = os.cpu_count() or 1
+        config.option.numprocesses = current
     if not current or not isinstance(current, int):
         return
     if current > MAX_WORKERS:
         config.option.numprocesses = MAX_WORKERS
         print(f"[e2e-mem] xdist workers {current} -> {MAX_WORKERS} "
               f"(TP_E2E_MAX_WORKERS); each worker is one Chromium tree")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config):
+    """Finalize the worker cap BEFORE xdist turns it into one transport per
+    worker.
+
+    xdist freezes ``numprocesses`` into ``config.option.tx`` inside its own
+    tryfirst ``pytest_cmdline_main``, which runs before any pytest_configure.
+    Clamping later only prints the cap line while every declared worker still
+    boots (field evidence: a ``-n 4`` window logged "4 -> 2" and still
+    starved 35 tests in long slot waits). Hooks of equal priority run
+    last-registered-first, and this conftest registers after the xdist entry
+    point, so the clamp here lands before the freeze and stays the single
+    clamping point for the suite.
+    """
+    _clamp_workers(config)
 
 
 def _slot_holder(index):
@@ -343,7 +429,9 @@ def pytest_configure(config):
     method = os.environ.get("TP_E2E_TIMEOUT_METHOD")
     if method in ("signal", "thread"):
         config.option.timeout_method = method
-    _clamp_workers(config)
+    # The worker clamp is finalized in pytest_cmdline_main above: xdist has
+    # already frozen the worker count by pytest_configure time, so clamping
+    # here would only print and not act.
     _arm_wall_watchdog(config)
 
 

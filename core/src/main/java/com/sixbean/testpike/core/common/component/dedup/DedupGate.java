@@ -54,7 +54,7 @@ import org.springframework.stereotype.Component;
  * (all three wired at their create points by this batch).
  *
  * <p>Thresholds are hot-reload config keys, never hardcoded call-site values:
- * {@code ai.dedup.enabled} (factory default on), {@code ai.dedup.l2-high-score},
+ * {@code ai.dedup.l2-high-score},
  * {@code ai.dedup.l2-mid-score}, {@code ai.dedup.candidate-top-n}.
  * The L1 scan runs at application level over the project's live titles by
  * design: no database unique constraint on requirement titles, renames and
@@ -63,7 +63,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class DedupGate {
 
-    static final String KEY_ENABLED = "ai.dedup.enabled";
     static final String KEY_HIGH = "ai.dedup.l2-high-score";
     static final String KEY_MID = "ai.dedup.l2-mid-score";
     static final String KEY_TOP_N = "ai.dedup.candidate-top-n";
@@ -106,7 +105,7 @@ public class DedupGate {
     /** Evaluates the three tiers for a requirement create probe within one project. */
     public DedupVerdict evaluateRequirement(long projectId, String title) {
         String normalized = normalizeTitle(title);
-        if (normalized.isEmpty() || !configReader.getBoolean(KEY_ENABLED, true)) {
+        if (normalized.isEmpty()) {
             return DedupVerdict.pass(normalized);
         }
         List<DedupCandidate> exact = scanExactMatches(projectId, normalized);
@@ -164,7 +163,7 @@ public class DedupGate {
      */
     public Optional<DedupCandidate> recheckRequirementL1(long projectId, String title) {
         String normalized = normalizeTitle(title);
-        if (normalized.isEmpty() || !configReader.getBoolean(KEY_ENABLED, true)) {
+        if (normalized.isEmpty()) {
             return Optional.empty();
         }
         List<DedupCandidate> exact = scanExactMatches(projectId, normalized);
@@ -261,7 +260,7 @@ public class DedupGate {
      */
     public DedupVerdict evaluateCase(long projectId, String caseNo) {
         String key = normalizeBusinessKey(caseNo);
-        if (key.isEmpty() || !configReader.getBoolean(KEY_ENABLED, true)) {
+        if (key.isEmpty()) {
             return DedupVerdict.pass(key);
         }
         List<DedupCandidate> exact = jdbc.query(
@@ -314,8 +313,7 @@ public class DedupGate {
     public DedupVerdict evaluateApiEndpoint(long projectId, String method, String path,
                                             String sameSpecName) {
         String key = endpointKey(method, path);
-        if (normalizeBusinessKey(method).isEmpty() || normalizeEndpointPath(path).isEmpty()
-                || !configReader.getBoolean(KEY_ENABLED, true)) {
+        if (normalizeBusinessKey(method).isEmpty() || normalizeEndpointPath(path).isEmpty()) {
             return DedupVerdict.pass(key);
         }
         Optional<DedupCandidate> foreignOwner = firstEndpointOwner(projectId, key, sameSpecName);
@@ -356,9 +354,6 @@ public class DedupGate {
     public DedupVerdict evaluateMockStub(long spaceId, String method, String pathPattern,
                                          String matchersJson) {
         String key = stubKey(method, pathPattern, matchersJson);
-        if (!configReader.getBoolean(KEY_ENABLED, true)) {
-            return DedupVerdict.pass(key);
-        }
         List<DedupCandidate> exact = jdbc.query(
                         "SELECT id, name, method, path_pattern, matchers_json::text AS matchers"
                                 + " FROM tp_mock_stub WHERE space_id = :sid AND enabled = TRUE",

@@ -1,5 +1,6 @@
 
 from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 
@@ -32,7 +33,7 @@ def _open_info_tab(page, pid, reload=False):
     else:
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
     page.wait_for_selector('[data-test="env-table"]', timeout=MOUNT_BUDGET_MS)
-    page.click('.el-tabs__item:has-text("项目信息")')
+    click_after_mount(page.locator('.el-tabs__item:has-text("项目信息")'))  # no-cjk-keep: rendered UI text is the assertion target
     page.wait_for_selector('[data-test="project-info-descriptions"]', timeout=8000)
 
 

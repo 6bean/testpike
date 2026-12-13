@@ -1,9 +1,5 @@
 package com.sixbean.testpike.aiservice.llm.pipeline;
 
-import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
-import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,29 +19,21 @@ import java.util.regex.Pattern;
  * built-in forms only fire on unambiguous credential/identity shapes, and
  * boundary samples are drained through the golden set, so ordinary
  * requirement text passes byte-identical.
- * <p>The gate switch follows the shared tri-state semantics (single source:
- * {@link ChatBehaviorDirectives#switchOn}) — a missing or blank row is
- * open, only an explicit 0/false closes. A closed gate does NOT silently
- * raw-send detected sensitive text: the send is refused with the unified
- * switched-off guidance frame naming the settings path and the config key
- * (R32), while a clean payload passes untouched.
- * <p>Pure resolution — the caller owns the two config reads (hot per send,
- * no caching) and passes the raw values in, same posture as the other L0
+ * <p>Masking is unconditional: the former hot door switch was retired under
+ * the switch-debt ledger because its off shape either leaked the detected
+ * sensitive span or refused the send outright — both worse for the user than
+ * always masking, so no legible off-state scenario existed to keep.
+ * <p>Pure resolution — the caller owns the governance read (hot per send,
+ * no caching) and passes the raw value in, same posture as the other L0
  * pipeline pieces.
  */
 public final class RedactGate {
-
-    /** Factory-on master switch for the redaction gate. */
-    public static final String KEY_ENABLED = "ai.llm.redact-enabled";
 
     /**
  * Governance key for the word-form set: one extra form per line as
  * are skipped (never takes the send path down). Hot read per send.
  */
     public static final String KEY_PATTERNS = "ai.llm.redact.patterns";
-
-    /** Human label of the gated feature, used by the switched-off frame. */
-    public static final String FEATURE_NAME = "推理输入脱敏";
 
     /** Prefix shared by every mask marker (asserted by surface wiring). */
     public static final String MASK_MARK = "【已脱敏";
@@ -75,37 +63,14 @@ public final class RedactGate {
     }
 
     /**
-     * The shared tri-state read (semantics owned by the directive piece so
-     * no switch family can drift its gate rule): missing/blank/unknown =
-     * open, explicit 0/false = closed.
-     */
-    public static boolean gateOpen(String rawSwitchValue) {
-        return ChatBehaviorDirectives.switchOn(rawSwitchValue);
-    }
-
-    /**
      * The one pre-send transform every reasoning surface calls before its
-     * payload leaves the system. Gate open (the shipped default) → returns
-     * the masked payload. Gate closed → a clean payload passes raw, while a
-     * payload still carrying a sensitive form is refused with the unified
-     * guidance frame and zero model calls.
+     * payload leaves the system: every detected form span is masked, always.
      */
-    public static String redactOutbound(String rawSwitchValue, String rawCustomForms,
-                                        String payload) {
+    public static String redactOutbound(String rawCustomForms, String payload) {
         if (payload == null || payload.isEmpty()) {
             return payload;
         }
-        if (gateOpen(rawSwitchValue)) {
-            return mask(rawCustomForms, payload);
-        }
-        List<String> hits = detect(rawCustomForms, payload);
-        if (!hits.isEmpty()) {
-            LOG.warn("Inference input redaction disabled but sensitive patterns detected {}, send refused this round (zero model calls)", hits);
-            throw new ServiceException(
-                    DenialGuidanceFrame.switchClosed(FEATURE_NAME, KEY_ENABLED),
-                    BizErrorCode.FORBIDDEN);
-        }
-        return payload;
+        return mask(rawCustomForms, payload);
     }
 
     /** Replaces every detected form span with its labelled mask marker. */
@@ -132,17 +97,6 @@ public final class RedactGate {
             LOG.info("Inference input redacted before sending: {} sensitive patterns masked", hits);
         }
         return masked;
-    }
-
-    /** Which forms are present in the text (names only, never values). */
-    public static List<String> detect(String rawCustomForms, String text) {
-        List<String> found = new ArrayList<>();
-        for (RedactRule rule : rules(rawCustomForms)) {
-            if (rule.pattern().matcher(text).find()) {
-                found.add(rule.form());
-            }
-        }
-        return found;
     }
 
     /**

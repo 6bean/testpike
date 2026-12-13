@@ -23,8 +23,15 @@ import os
 import re
 import tempfile
 
-from conftest import (ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS,
-                      assert_no_errors, inject_user_token, sql_query)  # noqa: F401
+from conftest import (
+    ADMIN_PASSWORD,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    inject_user_token,
+    sql_query,
+)  # noqa: F401
 from playwright.sync_api import expect
 
 import pytest
@@ -146,7 +153,7 @@ def test_f4_api_spec_card(page, collectors, api_client, uniq):
         err = dialog.locator('[data-test="file-upload-error"]')
         expect(err).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(err).to_contain_text("与现有版本内容一致")
-        dialog.locator('button:has-text("取消")').click()
+        click_after_mount(dialog.locator('button:has-text("取消")'))  # no-cjk-keep: on-screen Chinese label is the locator target
         assert int(sql_query(f"SELECT count(*) FROM tp_api_spec WHERE project_id = {pid}")) == 1, \
             "同内容重传不得新增版本行"
 

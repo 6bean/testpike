@@ -1145,15 +1145,7 @@ class WebDriverExecutor:
         observer = self.net_observer
         if observer is None:
             raise NetAssertError("net.assert 观测器未初始化（执行器内部错误）")
-        policy = self.exec_policy if isinstance(self.exec_policy, dict) else {}
-        try:
-            enabled = int(str(policy.get("netAssertEnabled", 1))) == 1
-        except (TypeError, ValueError):
-            enabled = True
         found = observer.consume(spec, step_no)
-        if not enabled:
-            return (f"net.assert 已停用（exec.net-assert.enabled=0）：仅记录不判败，"
-                    f"窗口命中 {len(found)} 次")
         return assert_net(spec, found, self._check_http_expect)
 
     def _console_assert(self, step: dict, step_no: int) -> str:

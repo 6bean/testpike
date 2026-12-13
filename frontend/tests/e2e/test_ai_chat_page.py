@@ -70,7 +70,8 @@ STUB_REASON_ITEMS = 7
 
 
 def _start_chatstream_stub(hits_file: str, first_frame_delay_s: float = 0,
-                           chunk_gap_s: float = 0, goal_attribution: str = ""):
+                           chunk_gap_s: float = 0, goal_attribution: str = "",
+                           tool_call: dict | None = None):
     """Launch the provider-position stub and wait for readiness.
 
  Readiness detection is the shared launcher (debt): raw TCP probe +
@@ -103,11 +104,18 @@ def _start_chatstream_stub(hits_file: str, first_frame_delay_s: float = 0,
         env["MOCK_LLM_CHUNK_GAP_S"] = str(chunk_gap_s)
     if goal_attribution:
         env["MOCK_LLM_GOAL_ATTRIBUTION"] = goal_attribution
+    # Opt-in function-calling door (L3 rollback precedent, MOCK_LLM_TOOL_CALL):
+    # a scripted assistant call in the exact wire form a live provider sends.
+    # Unset keeps every existing consumer's reply byte-identical (stub
+    # convention), so the plain-text spectra never see a new traffic class.
+    if tool_call:
+        env["MOCK_LLM_TOOL_CALL"] = json.dumps(tool_call, ensure_ascii=False)
     return launch_provider_stub("mock-llm-chatstream.py", STUB_PORT, env)
 
 
 def wire_chatstream_stub(pid: int, uniq: str, first_frame_delay_s: float = 0,
-                         chunk_gap_s: float = 0, goal_attribution: str = ""):
+                         chunk_gap_s: float = 0, goal_attribution: str = "",
+                         tool_call: dict | None = None):
     """Bind a fresh scratch project to the provider-position chatstream stub.
 
     Wired through the real routing chain: the tp_llm_config row is created via
@@ -129,7 +137,7 @@ def wire_chatstream_stub(pid: int, uniq: str, first_frame_delay_s: float = 0,
     llm_cfg_id = int(cfg["data"]["id"])
     sql_query(f"UPDATE tp_project SET llm_config_id={llm_cfg_id} WHERE id={pid}")
     return _start_chatstream_stub(STUB_HITS, first_frame_delay_s,
-                                  chunk_gap_s, goal_attribution)
+                                  chunk_gap_s, goal_attribution, tool_call)
 
 
 def test_chat_page_deep_link_streams_real_answer_with_usage(page, collectors, api_client, uniq):

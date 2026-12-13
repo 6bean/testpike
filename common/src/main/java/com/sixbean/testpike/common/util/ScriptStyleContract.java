@@ -14,15 +14,7 @@ import java.util.regex.Pattern;
  */
 public final class ScriptStyleContract {
 
-    
-    public static final String CONFIG_KEY_ENABLED = "script.style-gate.enabled";
 
-    
-    public static boolean isSwitchOn(String raw) {
-        return raw != null && ("1".equals(raw.trim()) || "true".equalsIgnoreCase(raw.trim()));
-    }
-
-    
     public static String describe(List<ScriptStyleViolation> violations) {
         StringBuilder sb = new StringBuilder();
         violations.stream().limit(10).forEach(v -> {
@@ -79,7 +71,32 @@ public final class ScriptStyleContract {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /**
+     * Positive hard-rule segment for the script-generation prompt: mirrors every
+     * family {@link #check(String)} rejects on, so the model is told the contract
+     * before the first pass instead of discovering the rejection after the fact.
+     * Single source with the checker — a new enforced family must ride this
+     * segment in the same batch (the style-gate teardown test pins the mirror).
+     */
+    private static final String HARD_RULES_PROMPT_SEGMENT =
+            "\n脚本硬规范（违反下列任一条会被逐条点名退回重写）：\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "- 每个动作步必须有 description，用中文写清这一步做什么、验证什么意图（缺失或非中文判不合格）；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "- click/input/select 的 target.chain 至少给 1 项降级定位策略（css/xpath/text/role 组合），主定位失效时自动降级；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "- 禁位置序号定位：css 的 :nth-child/:nth-of-type、xpath 的数字下标（如 li[2]）一律改 id/text/role/业务属性等稳定语义定位；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "- 脚本至少含一个断言步（expect 或 net.assert/console.assert/sql.assert），只操作不验证判不合格；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "- wait 步禁无定位符的固定 ms 硬等待，改 target+state（visible/hidden/attached/detached）条件等待；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "- 口令/凭据类字段禁写明文字面值，改 {{ENV:键名}} 或 {{DATA:键名}} 占位符注入。\n"; // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+
     private ScriptStyleContract() {
+    }
+
+    /**
+     * The hard-rule prompt segment (see {@code HARD_RULES_PROMPT_SEGMENT}).
+     *
+     * @return the positive contract block that must ride every script prompt pass
+     */
+    public static String hardRulesPromptSegment() {
+        return HARD_RULES_PROMPT_SEGMENT;
     }
 
     

@@ -40,6 +40,7 @@ from conftest import (
 )
 from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import click_after_mount
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
@@ -150,7 +151,7 @@ def test_replay_capsule_prefills_pins_and_answers_from_the_timeline(page, collec
         # The capsule sits on the executed row (terminal batch, not a draft).
         btn = page.locator(f'[data-test="batch-replay-{case_id}"]')
         expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        btn.click()
+        click_after_mount(btn)
 
         # Dock opens with the replay question prefilled, naming THIS task id —
         # and nothing is sent until the human presses Enter.

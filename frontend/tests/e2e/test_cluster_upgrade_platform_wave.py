@@ -37,8 +37,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+API = API_BASE
 WAVE = ["executor-agent", "frontend", "api", "admin", "ai-service", "mock-server", "core"]
 PIN = "9.355.1"
 SHA = "1" * 64
@@ -81,7 +81,7 @@ def test_cluster_upgrade_platform_wave_flow(page, collectors):
         artifacts = [{"component_family": f,
                       "url": f"https://github.com/testpike/{f}-{PIN}.jar",
                       "sha256": SHA, "size": 1} for f in WAVE]
-        reg = api.post("/api/v1/cluster/release-manifests", json={
+        reg = api.post("/cluster/release-manifests", json={
             "version": manifest_version,
             "componentMatrixJson": json.dumps(matrix),
             "breakingChangesJson": "[]",

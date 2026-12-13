@@ -76,4 +76,44 @@ public final class BehaviorKernelHeadProbe {
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
                 "降级路径不变量仍恰一次: " + head);
     }
+
+    /**
+     * Retired governance key (always-on leg, R87-B): the published family row
+     * heads the prompt with zero config reads — the gate lookup itself left
+     * with the key, so this probe pins that no sysConfig call happens at all.
+     */
+    public static void alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+            CoreGateway gateway, String templateName, String templateDomain,
+            Supplier<String> headAssembly, String builtinPrefix) {
+        String published = "published family wording after the retired switch";
+        when(gateway.promptTemplateLatestByStatus(templateName, templateDomain, 2))
+                .thenReturn(new CoreGateway.PromptTemplateBrief(9L, templateName,
+                        templateDomain, 1, published, 2));
+
+        String head = headAssembly.get();
+
+        assertTrue(head.contains(published), "published row heads the prompt: " + head);
+        assertTrue(head.startsWith(BehaviorKernelAssembly.KERNEL_CLAUSE),
+                "kernel clause leads as the stable cached prefix");
+        assertFalse(head.contains(builtinPrefix),
+                "a published row never stacks the built-in contract: " + head);
+        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
+                "kernel invariant appears exactly once: " + head);
+        verify(gateway, never()).getSysConfig(any());
+    }
+
+    /** Retired key (always-on leg): a failing read degrades to the contract, never breaks. */
+    public static void alwaysOnFailingReadDegradesToContractWithoutBreaking(
+            CoreGateway gateway, String templateName, String templateDomain,
+            Supplier<String> headAssembly, String builtinPrefix) {
+        when(gateway.promptTemplateLatestByStatus(templateName, templateDomain, 2))
+                .thenThrow(new RuntimeException("core template endpoint unavailable"));
+
+        String head = headAssembly.get();
+
+        assertTrue(head.contains(builtinPrefix), "degraded head keeps the built-in contract: " + head);
+        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
+                "kernel invariant appears exactly once: " + head);
+        verify(gateway, never()).getSysConfig(any());
+    }
 }

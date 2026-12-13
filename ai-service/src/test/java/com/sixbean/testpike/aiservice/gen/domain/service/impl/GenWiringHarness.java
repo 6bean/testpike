@@ -11,6 +11,7 @@ import com.sixbean.testpike.aiservice.gen.domain.component.ScriptLimitResolver;
 import com.sixbean.testpike.aiservice.gen.domain.component.SelfCheckValidator;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
+import com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
@@ -44,6 +45,36 @@ final class GenWiringHarness {
     static final LlmEndpointConfig ENDPOINT = new LlmEndpointConfig(
             "openai", "m", "k", "http://localhost:4000/v1",
             LlmEndpointConfig.SOURCE_CONFIG);
+
+    /** Capability-row opt-out shape (the legitimate legacy-wire lever since the
+     * R87-C door retired): the schema block never rides a request routed here. */
+    static final LlmEndpointConfig ENDPOINT_NO_SCHEMA = new LlmEndpointConfig(
+            "openai", "m", "k", "http://localhost:4000/v1",
+            LlmEndpointConfig.SOURCE_CONFIG, null, null, null, null, Boolean.FALSE);
+
+    /**
+     * Baseline config rows shared by the wiring suites: the governance key
+     * stays unset (shipped default) and the retired door rows are absent by
+     * construction — callers that need an off posture override a row locally.
+     */
+    static java.util.Map<String, String> baseRows() {
+        java.util.Map<String, String> rows = new java.util.HashMap<>();
+        rows.put(DeliberationLoop.GOVERNANCE_KEY, null);
+        return rows;
+    }
+
+    /**
+     * Reads the confidence value the generation path handed the persisted case
+     * row (shared capture assertion of the wiring suites).
+     */
+    @SuppressWarnings("unchecked")
+    static int persistedConfidence(CoreGateway coreGateway, long operatorId) {
+        org.mockito.ArgumentCaptor<java.util.Map<String, Object>> captor =
+                org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        org.mockito.Mockito.verify(coreGateway)
+                .createCase(org.mockito.ArgumentMatchers.eq(operatorId), captor.capture());
+        return (int) captor.getValue().get("confidence");
+    }
 
     private GenWiringHarness() {
     }

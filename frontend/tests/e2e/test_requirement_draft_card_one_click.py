@@ -5,6 +5,7 @@ import time
 import pytest
 from conftest import (MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, core_base_url,
                       inject_token, land_draft_frame, pick_project_in_header, sql_query)
+from conftest import fill_after_mount
 from playwright.sync_api import expect
 from test_ai_chat_page import (_purge_project, _seed_project,
                       _wait_streaming_message, wire_chatstream_stub)
@@ -21,24 +22,6 @@ pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("ai-chat-exec-sw
 # writes to another chain's service while the read-back queries this slot's
 # database — the journey then fails with an empty draft id.
 CORE_BASE = core_base_url()
-DEDUP_SWITCH = "ai.dedup.enabled"
-
-
-def _config_row(api_client, key):
-    import urllib.parse
-    r = api_client.get("/configs?groupName=" + urllib.parse.quote("系统"))
-    rows = (r.json().get("data") or []) if r.status_code == 200 else []
-    return next((c for c in rows if c.get("configKey") == key), None)
-
-
-def _set_dedup_switch(api_client, value):
-    row = _config_row(api_client, DEDUP_SWITCH)
-    assert row, f"{DEDUP_SWITCH} row not listed through GET /api/v1/configs (group=系统)"
-    r = api_client.put(f"/configs/{row['id']}", json={**row, "configValue": str(value)})
-    assert r.status_code == 200 and r.json().get("code") == "0", r.text[:200]
-    after = _config_row(api_client, DEDUP_SWITCH)
-    assert after and after.get("configValue") == str(value), \
-        f"dedup switch readback {after.get('configValue') if after else None} != {value}"
 
 
 def _mk_requirement(api_client, pid, title):
@@ -72,7 +55,7 @@ def _open_dual_card(page, api_client, collectors, uniq, branch_tag):
     pick_project_in_header(page, pname)
     expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     inp = page.locator('[data-test="chat-dock-input"]')
-    inp.fill(f"需求二选卡探针{branch_tag}{uniq}")
+    fill_after_mount(inp, f"需求二选卡探针{branch_tag}{uniq}")  # no-cjk-keep: rendered UI text is the assertion target
     inp.press("Enter")
     sid, msg_id = _wait_streaming_message(90, pid)
 
@@ -118,10 +101,8 @@ def _sweep(api_client, pid, draft_id):
 def test_requirement_dual_card_create_branch_lands_force_new(
         page, collectors, api_client, uniq):
     pass
-    original = (_config_row(api_client, DEDUP_SWITCH) or {}).get("configValue")
     pid = hit_id = draft_id = None
     try:
-        _set_dedup_switch(api_client, "1")
         pid, hit_id, hit_version, draft_id = _open_dual_card(
             page, api_client, collectors, uniq, "新建")
         card = page.locator('[data-test="chat-draft-card"]')
@@ -145,11 +126,6 @@ def test_requirement_dual_card_create_branch_lands_force_new(
                          % draft_id) == "1", "ledger row must flip to applied"
         assert_no_errors(collectors, "requirement dual card create branch")
     finally:
-        if original is not None:
-            try:
-                _set_dedup_switch(api_client, original)
-            except Exception:
-                pass
         _reap_stubs()
         if pid:
             _sweep(api_client, pid, draft_id)
@@ -158,10 +134,8 @@ def test_requirement_dual_card_create_branch_lands_force_new(
 def test_requirement_dual_card_update_branch_advances_the_anchor(
         page, collectors, api_client, uniq):
     pass
-    original = (_config_row(api_client, DEDUP_SWITCH) or {}).get("configValue")
     pid = hit_id = draft_id = None
     try:
-        _set_dedup_switch(api_client, "1")
         pid, hit_id, hit_version, draft_id = _open_dual_card(
             page, api_client, collectors, uniq, "变更")
         card = page.locator('[data-test="chat-draft-card"]')
@@ -185,11 +159,6 @@ def test_requirement_dual_card_update_branch_advances_the_anchor(
                          % draft_id) == "1", "ledger row must flip to applied"
         assert_no_errors(collectors, "requirement dual card update branch")
     finally:
-        if original is not None:
-            try:
-                _set_dedup_switch(api_client, original)
-            except Exception:
-                pass
         _reap_stubs()
         if pid:
             _sweep(api_client, pid, draft_id)

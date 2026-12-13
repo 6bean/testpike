@@ -44,12 +44,20 @@ public class FrameLedgerStreamSink implements ReActStreamSink {
     /** Abort read door wired by the dialog orchestrator ; null = never polled. */
     private final java.util.function.BooleanSupplier abortDoor;
     /**
- * Cooperative cancel signal : the shared single-source component
- * (R40) carries the abort once observed, so later checkpoint reads are
- * volatile-cheap and the door is never re-polled after the trip.
- */
+     * Cooperative cancel signal : the shared single-source component
+     * (R40) carries the abort once observed, so later checkpoint reads are
+     * volatile-cheap and the door is never re-polled after the trip.
+     */
     private final com.sixbean.testpike.aiservice.llm.domain.component.RunBudgetAbort runAbort =
             new com.sixbean.testpike.aiservice.llm.domain.component.RunBudgetAbort();
+    /**
+     * Deadline suppression bit (chat-run cap): once the whole-turn guard has
+     * sealed the ledger with its honest error terminal, this sink drops every
+     * later write, so the wedged run thread can never append frames after
+     * the turn was already told to have failed.
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean suppressed =
+            new java.util.concurrent.atomic.AtomicBoolean();
     /**
      * Every answer delta streamed since the last {@link #takeTurnAnswer()} —
      * the whole turn text the attribution guard must read (the self-report
@@ -107,6 +115,16 @@ public class FrameLedgerStreamSink implements ReActStreamSink {
         return runAbort.aborted();
     }
 
+    /** Trip the deadline suppression bit — called by the run-cap guard only. */
+    public void suppress() {
+        suppressed.set(true);
+    }
+
+    /** True once the whole-turn cap sealed the ledger; every later write is a no-op. */
+    public boolean suppressed() {
+        return suppressed.get();
+    }
+
     @Override
     public ReActFinishReconciler finishReconciler() {
         return finishReconciler;
@@ -119,6 +137,9 @@ public class FrameLedgerStreamSink implements ReActStreamSink {
 
     @Override
     public void onUserInject(String text, int stepNo) {
+        if (suppressed.get()) {
+            return;
+        }
         // Consumption marker on the assistant trajectory: the payload carries
         // the injected text verbatim (the user_inject frame core already
         // journaled proves WHAT, this trace frame proves WHEN — meta stepNo
@@ -130,6 +151,9 @@ public class FrameLedgerStreamSink implements ReActStreamSink {
 
     @Override
     public void onDelta(String text) {
+        if (suppressed.get()) {
+            return;
+        }
         gateway.appendChatFrame(sessionId, messageId, "delta", text, null);
         if (text != null) {
             synchronized (turnAnswer) {
@@ -149,17 +173,26 @@ public class FrameLedgerStreamSink implements ReActStreamSink {
 
     @Override
     public void onReason(String text) {
+        if (suppressed.get()) {
+            return;
+        }
         gateway.appendChatFrame(sessionId, messageId, "reason", text, null);
     }
 
     @Override
     public void onToolStart(String toolName) {
+        if (suppressed.get()) {
+            return;
+        }
         gateway.appendChatFrame(sessionId, messageId, "trace",
                 "正在调用工具 " + toolName, traceMeta(toolName, "tool_start", null, null, null));
     }
 
     @Override
     public void onToolDone(String toolName, boolean success, String output) {
+        if (suppressed.get()) {
+            return;
+        }
         gateway.appendChatFrame(sessionId, messageId, "trace",
                 (success ? "工具 " + toolName + " 执行完成" : "工具 " + toolName + " 未执行（被拒绝或失败）"),
                 traceMeta(toolName, "tool_done", success,

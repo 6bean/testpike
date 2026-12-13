@@ -32,6 +32,7 @@ from conftest import (
     sql_query,
 )
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -208,7 +209,7 @@ def test_web_element_heal_evidence_replay(logged_in, api_client, collectors, uni
         expect(group).to_be_visible(timeout=15000)
         icon = group.locator(".el-table__expand-icon")
         if "expand-icon--expanded" not in (icon.get_attribute("class") or ""):
-            icon.click()
+            click_after_mount(icon)
         inner = page.locator(f"[data-test='ledger-elements-{page_key}'] tr.el-table__row") \
             .filter(has_text=f"提交按钮_{uniq}").first
         expect(inner).to_be_visible(timeout=MOUNT_BUDGET_MS)

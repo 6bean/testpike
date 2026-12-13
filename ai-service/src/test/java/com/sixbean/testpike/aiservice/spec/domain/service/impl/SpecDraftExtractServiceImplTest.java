@@ -333,8 +333,6 @@ class SpecDraftExtractServiceImplTest {
     void extract_已发布模板行成为头正文_不变量仍恰一次() {
         stubChunks(List.of(chunk(1, "任意正文")));
         stubLlmContent(VALID_LLM_JSON);
-        when(coreGateway.getSysConfig(SpecDraftExtractServiceImpl.KEY_DIRECTIVES_ENABLED))
-                .thenReturn("true");
         when(coreGateway.promptTemplateLatestByStatus(
                 SpecDraftExtractServiceImpl.TEMPLATE_NAME,
                 SpecDraftExtractServiceImpl.TEMPLATE_DOMAIN, 2))
@@ -358,26 +356,26 @@ class SpecDraftExtractServiceImplTest {
     }
 
     /**
-     * Tri-state gate closed (explicit 0): the template family is not read at
-     * all (zero extra core calls on the closed path), while the conservative
-     * contract head keeps carrying the invariant clause — the floor is the
-     * kernel's, not the operator row's.
+     * Always-on door (R87-B retirement): with zero governance stubbing the
+     * template family is still read per run and the conservative contract head
+     * keeps carrying the invariant clause — the floor is the kernel's, not the
+     * operator row's, and no config row decides whether directives ride.
      */
     @Test
-    void extract_开关显式关闭_零模板读取且不变量仍在() {
+    void extract_templateFamilyReadWithoutAnyGovernanceStub() {
         stubChunks(List.of(chunk(1, "任意正文")));
         stubLlmContent(VALID_LLM_JSON);
-        when(coreGateway.getSysConfig(SpecDraftExtractServiceImpl.KEY_DIRECTIVES_ENABLED))
-                .thenReturn("0");
 
         service.extract(message(null));
 
-        verify(coreGateway, never()).promptTemplateLatestByStatus(any(), any(),
+        verify(coreGateway).promptTemplateLatestByStatus(
+                org.mockito.ArgumentMatchers.eq(SpecDraftExtractServiceImpl.TEMPLATE_NAME),
+                org.mockito.ArgumentMatchers.eq(SpecDraftExtractServiceImpl.TEMPLATE_DOMAIN),
                 org.mockito.ArgumentMatchers.anyInt());
         String system = captureSystemHead();
         assertTrue(system.contains(LlmExtractMarkers.SPEC_DRAFT_EXTRACT), "缺契约位");
         assertTrue(system.contains(BehaviorKernelAssembly.KERNEL_CLAUSE),
-                "关闭态只关模板读，不关内核不变量");
+                "kernel invariant clause rides every round, no governance row can close it");
     }
 
     /**

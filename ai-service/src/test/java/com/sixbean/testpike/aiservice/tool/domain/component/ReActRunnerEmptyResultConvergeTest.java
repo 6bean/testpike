@@ -57,7 +57,7 @@ class ReActRunnerEmptyResultConvergeTest {
                 new FcRoundPolicy(fx.gateway),
                 new AggregateQueryTool(fx.gateway, MAPPER),
                 com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting.NONE,
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 new EmptyResultConvergePolicy(fx.gateway));
     }
 

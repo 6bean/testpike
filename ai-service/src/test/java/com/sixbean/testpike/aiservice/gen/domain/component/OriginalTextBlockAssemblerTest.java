@@ -113,14 +113,14 @@ class OriginalTextBlockAssemblerTest {
         assertEquals(1, occurrences(block, "第二块正文内容"), "excerpt == chunk text emits one copy");
     }
 
-    // ---- : chapter-aligned injection window. A section rule often
-    // spans several chunks of one chapter; the legacy ±1 window anchored at
-    // the tail chunk never reaches the field table at the chapter head
-    // (live incident doc 9085 chunk 78 vs seq75-78). Flag on widens the
-    // window to the whole sibling set of each hit chunk's chapter while
-    // keeping the ±1 rows (a superset, nothing is lost); flag off must stay
-    // byte-identical to the legacy window; a blank chapter has no sibling
-    // group to widen into, so it stays on the ±1 face. ----
+    // ---- chapter-aligned injection window (unconditional since the R87-C
+    // retirement). A section rule often spans several chunks of one chapter;
+    // the legacy ±1 window anchored at the tail chunk never reached the field
+    // table at the chapter head (live incident doc 9085 chunk 78 vs seq
+    // 75-78). The window now covers the whole sibling set of each hit
+    // chunk's chapter while keeping the ±1 rows (a superset, nothing is
+    // lost); a blank chapter has no sibling group to widen into, so it stays
+    // on the ±1 face. ----
 
     private static List<Map<String, Object>> chapterChunks() {
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -136,9 +136,9 @@ class OriginalTextBlockAssemblerTest {
     void chapterAlignedWindowPullsWholeChapterSiblings() {
         OriginalTextBlockAssembler.Anchor anchor =
                 new OriginalTextBlockAssembler.Anchor(9085L, List.of(74L), null);
-        String block = assembler.assemble(anchor, chapterChunks(), 10000, true);
-        assertTrue(block.contains("字段表首块：品牌编码规则"),
-                "chapter head block must ride in when the flag is on");
+        String block = assembler.assemble(anchor, chapterChunks(), 10000);
+        assertTrue(block.contains("字段表首块：品牌编码规则"), // no-cjk-keep: zh business-content fixture
+                "chapter head block always rides in");
         assertTrue(block.contains("字段表续块：品牌名称长度"), "mid-chapter block must ride in");
         assertTrue(block.contains("示例：新增主营品牌操作步骤"), "hit chunk stays injected");
         assertTrue(block.contains("下一章节首块正文"), "the legacy ±1 neighbour is never dropped");
@@ -149,18 +149,18 @@ class OriginalTextBlockAssemblerTest {
     }
 
     @Test
-    void flagOffKeepsLegacyWindowByteIdentical() {
+    void defaultFaceWidensThroughTheWholeChapter() {
         OriginalTextBlockAssembler.Anchor anchor =
                 new OriginalTextBlockAssembler.Anchor(9085L, List.of(74L), null);
-        String off = assembler.assemble(anchor, chapterChunks(), 10000, false);
-        assertEquals(assembler.assemble(anchor, chapterChunks(), 10000), off,
-                "the three-arg legacy face and flag-off must render the same bytes");
-        assertFalse(off.contains("字段表首块：品牌编码规则"), "legacy window stops at ±1");
-        assertTrue(off.contains("校验规则：品牌编码唯一"), "legacy previous neighbour untouched");
+        String block = assembler.assemble(anchor, chapterChunks(), 10000);
+        assertTrue(block.contains("字段表首块：品牌编码规则"), // no-cjk-keep: zh business-content fixture
+                "the default face always carries the chapter head block");
+        assertTrue(block.contains("校验规则：品牌编码唯一"), // no-cjk-keep: zh business-content fixture
+                "the widened window keeps the legacy previous neighbour inside");
     }
 
     @Test
-    void blankChapterStaysOnLegacyWindowWhenAlignedModeOn() {
+    void blankChapterLabelsGroupNothingOnTheAlignedFace() {
         List<Map<String, Object>> rows = new ArrayList<>();
         rows.add(GenTestFixtures.chunkRow(81L, 1, "", "无章节首块正文"));
         rows.add(GenTestFixtures.chunkRow(82L, 2, "", "无章节中块正文"));
@@ -168,17 +168,20 @@ class OriginalTextBlockAssemblerTest {
         rows.add(GenTestFixtures.chunkRow(84L, 4, "", "无章节末块正文"));
         OriginalTextBlockAssembler.Anchor anchor =
                 new OriginalTextBlockAssembler.Anchor(7L, List.of(82L), null);
-        String aligned = assembler.assemble(anchor, rows, 10000, true);
-        String legacy = assembler.assemble(anchor, rows, 10000, false);
-        assertEquals(legacy, aligned,
-                "blank chapter labels group nothing - the widened face falls back to ±1");
+        String block = assembler.assemble(anchor, rows, 10000);
+        assertTrue(block.contains("无章节首块正文"), // no-cjk-keep: zh business-content fixture
+                "the previous ±1 neighbour still rides in");
+        assertTrue(block.contains("无章节尾块正文"), // no-cjk-keep: zh business-content fixture
+                "the next ±1 neighbour still rides in");
+        assertFalse(block.contains("无章节末块正文"), // no-cjk-keep: zh business-content fixture
+                "blank chapter labels group nothing beyond ±1");
     }
 
     @Test
     void evidenceLocatedHitsAlsoWidenWithTheirChapter() {
         OriginalTextBlockAssembler.Anchor anchor = new OriginalTextBlockAssembler.Anchor(
                 9085L, List.of(), "字段表续块：品牌名称长度");
-        String block = assembler.assemble(anchor, chapterChunks(), 10000, true);
+        String block = assembler.assemble(anchor, chapterChunks(), 10000);
         assertTrue(block.contains("示例：新增主营品牌操作步骤"),
                 "excerpt-located hits widen through the same chapter face");
         assertTrue(block.contains("字段表首块：品牌编码规则"), "chapter head rides in via fallback too");
@@ -188,7 +191,7 @@ class OriginalTextBlockAssemblerTest {
     void alignedWindowStillRespectsBudgetClamp() {
         OriginalTextBlockAssembler.Anchor anchor =
                 new OriginalTextBlockAssembler.Anchor(9085L, List.of(74L), null);
-        String block = assembler.assemble(anchor, chapterChunks(), 80, true);
+        String block = assembler.assemble(anchor, chapterChunks(), 80);
         assertTrue(block.contains("（内容已截断）"),
                 "a widened window is still clamped honestly by the shared budget");
     }

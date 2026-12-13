@@ -42,7 +42,7 @@ class OriginalTextBlockMultiSourceTest {
         String block = assembler.assembleSources(List.of(
                 source("会员规则.docx", 11L, List.of(chunk(101, 1, "甲文档正文段落"))),
                 source("接口清单.docx", 12L, List.of(chunk(201, 1, "乙文档正文段落")))),
-                4000, false);
+                4000);
         assertTrue(block.startsWith(OriginalTextBlockAssembler.OPEN_TAG), "one isolated section");
         assertTrue(block.endsWith(OriginalTextBlockAssembler.CLOSE_TAG), "single closing marker");
         assertTrue(block.contains("【文档：会员规则.docx】"), "first source names its document");
@@ -59,10 +59,10 @@ class OriginalTextBlockMultiSourceTest {
                 chunk(301, 1, "首块内容"), chunk(302, 2, "次块内容"));
         OriginalTextBlockAssembler.Anchor anchor =
                 new OriginalTextBlockAssembler.Anchor(31L, List.of(301L), "首块内容");
-        String legacy = assembler.assemble(anchor, rows, 4000, false);
+        String legacy = assembler.assemble(anchor, rows, 4000);
         String joint = assembler.assembleSources(
                 List.of(new OriginalTextBlockAssembler.SourceInput("单文档.docx", anchor, rows)),
-                4000, false);
+                4000);
         assertEquals(legacy, joint, "a one-source joint call must not grow a header");
     }
 
@@ -75,10 +75,10 @@ class OriginalTextBlockMultiSourceTest {
         OriginalTextBlockAssembler.SourceInput noRows =
                 new OriginalTextBlockAssembler.SourceInput("缺块.docx",
                         new OriginalTextBlockAssembler.Anchor(42L, List.of(401L), null), List.of());
-        assertEquals("", assembler.assembleSources(List.of(dead, noRows), 4000, false),
+        assertEquals("", assembler.assembleSources(List.of(dead, noRows), 4000),
                 "no anchorable source = inject nothing");
         String kept = assembler.assembleSources(List.of(dead, source("活.docx", 43L, rows)),
-                4000, false);
+                4000);
         assertTrue(kept.contains("可用正文") && !kept.contains("空锚.docx"),
                 "a dead source never drags the whole section down, and surviving rows keep flowing");
     }
@@ -90,7 +90,7 @@ class OriginalTextBlockMultiSourceTest {
         String block = assembler.assembleSources(List.of(
                 source("A.docx", 51L, List.of(chunk(501, 1, longA))),
                 source("B.docx", 52L, List.of(chunk(502, 1, longB)))),
-                longA.length() + 60, false);
+                longA.length() + 60);
         assertTrue(block.contains(longA), "earlier source keeps its full body");
         assertTrue(block.contains(OriginalTextBlockAssembler.TRUNCATION_MARK),
                 "over-budget tail drops honestly");

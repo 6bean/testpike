@@ -1,0 +1,11 @@
+-- R87-C debt retirement (config_switch ledger, first dict-order line): the
+-- login-shell fingerprint hot knob is retired and the scan becomes
+-- unconditional. The off shape silently accepted a 200 whose body is a login
+-- page -- exactly the session-hijack signal the evidence grade was built to
+-- surface -- so per the no-meaningless-switch rule the correct behaviour is
+-- fixed on and the key row is deleted. The credential.test.timeout-ms knob
+-- and the grade column itself are untouched.
+-- Flyway is not wired in this project: apply manually to the target database
+-- (DBA path in production), then regenerate db/schema-init.sql with
+-- tools/ops/gen_schema_init.sh.
+DELETE FROM tp_sys_config WHERE config_key='credential.test.login-fingerprint.enabled';

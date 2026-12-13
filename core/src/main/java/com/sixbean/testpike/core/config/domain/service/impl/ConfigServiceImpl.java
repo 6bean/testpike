@@ -283,7 +283,6 @@ public class ConfigServiceImpl implements ConfigService {
                 || "ai.doc.extract-stream.enabled".equals(key)
                 || "ai.doc.fidelity-retention-floor".equals(key)
                 || "ai.doc.recall-floor".equals(key)
-                || "ai.doc.chapter-aligned-grouping.enabled".equals(key)
                 || "ai.gen.original-block-max-tokens".equals(key)
                 || "ai.gen.resource-pool.segment-cap".equals(key)) {
             validateE8CompressionKey(key, input);
@@ -845,10 +844,6 @@ public class ConfigServiceImpl implements ConfigService {
                 // true/false so the operator knows the allowed values).
                 case "ai.doc.extract-stream.enabled" ->
                         requireGroupBoolValue("提取流式开关", key, raw);
-                // Chapter-aligned grouping switch : bool face only,
-                // same shared wording as the other key groups.
-                case "ai.doc.chapter-aligned-grouping.enabled" ->
-                        requireGroupBoolValue("章节对齐分组开关", key, raw);
                 // Fidelity retention floor : the ratio of source
                 // tokens the extraction plane must still inject; a floor
                 // outside 0~1 would either judge nothing or judge everything,

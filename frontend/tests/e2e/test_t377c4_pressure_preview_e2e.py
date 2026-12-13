@@ -15,7 +15,11 @@ Zero writes: the probe never submits; the fixture project is purge-cleaned and
 a row count of 0 is asserted before teardown.
 """
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import (
+    BASE_URL,
+    assert_no_errors,
+    click_after_mount,
+)
 from conftest import MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(180)
@@ -54,7 +58,7 @@ def _open_pressure_step(page, pid, uniq):
     expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
     page.goto(f"{BASE_URL}/#/perf?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="perf-create-btn"]').click()
+    click_after_mount(page.locator('[data-test="perf-create-btn"]'))
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible()
     env_sel = page.locator('[data-test="pw-env"]')
     env_sel.click()

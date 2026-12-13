@@ -17,6 +17,7 @@ from conftest import (
     assert_no_errors,
 )
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 
 pytestmark = pytest.mark.timeout(600)
 
@@ -77,7 +78,7 @@ def test_requirement_select_searches_beyond_the_first_page(logged_in, api_client
 
     select = page.locator('[data-test="ai-gen-requirement-select"]')
     expect(select).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    select.click()
+    click_after_mount(select)
     select.locator("input").first.fill(tail_title)
 
     option = page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{tail_title}")').first

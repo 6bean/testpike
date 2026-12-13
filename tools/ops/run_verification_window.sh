@@ -135,6 +135,19 @@ fi
 for _kv in ${SETENV[@]+"${SETENV[@]}"}; do
   export "${_kv%%=*}=${_kv#*=}"
 done
+# Worker-count literal audit: the conftest clamp now finalizes the cap before
+# xdist freezes it, so a hand-written -n above the ceiling can no longer
+# starve the machine -- but the literal still misleads every reader of the
+# recipe. Name it here (location + value + knob); advisory only, a deliberate
+# larger budget declared through TP_E2E_MAX_WORKERS still passes untouched.
+_audit_args=(--cmd "$CMD")
+for _tok in $CMD; do
+  case "$_tok" in
+    *.sh) if [ -f "$_tok" ]; then _audit_args+=(--file "$_tok"); fi ;;
+  esac
+done
+/usr/bin/python3 "${REPO_ROOT}/tools/ops/e2e_worker_literal_audit.py" \
+  --cap "${TP_E2E_MAX_WORKERS:-2}" "${_audit_args[@]}" || true
 if [ -z "$SKIP_PRE" ]; then
   PRE_ARGS=(--repo-root "$REPO_ROOT" --out "${LOG}.preflight.json")
   [ -n "$NODELIST" ] && PRE_ARGS+=(--node-list "$NODELIST")

@@ -1800,6 +1800,14 @@ const loadFailure = ref<string | null>(null)
 const failureKind = computed(() => classifyCaseLoadFailure(loadFailure.value))
 const showRecycleDoor = computed(() => offersRecycleBinAction(failureKind.value))
 
+// Case-existence gate: case-scoped child reads (defect summary, script versions,
+// repair records/events, flowchart) must never hit a gone id — the server answers
+// 404 on each of them and the dead-case guidance card already explains the state.
+// The boolean is set only by load(), so this stays the single source of the verdict.
+const caseAlive = ref(false)
+let existenceSettled: (() => void) | null = null
+const existenceReady = new Promise<void>((resolve) => { existenceSettled = resolve })
+
 function goCaseLibrary(recycle: boolean): void {
   const slice = route.query.projectId
   void router.replace(caseLibraryRoute(Array.isArray(slice) ? (slice[0] ?? '') : (slice ?? ''), recycle))
@@ -1810,6 +1818,7 @@ async function load(): Promise<void> {
   try {
     detail.value = await getCase(caseId)
     loadFailure.value = null
+    caseAlive.value = true
     setBreadcrumbTitle('CaseDetail', detail.value.title)
     recordVisit('case', caseId, detail.value.title)
     try {
@@ -1823,11 +1832,14 @@ async function load(): Promise<void> {
     void loadVisualBaselines()
     void loadTraceChain()
     void loadLinkedRequirements()
+    void loadBuiltinSummary()
     if (isMobileFamilyTarget(detail.value.automationTarget)) void loadAppautoProfiles()
   } catch (e) {
     loadFailure.value = (e as Error).message || t('caseDetail.loadFailed')
+    caseAlive.value = false
   } finally {
     loading.value = false
+    existenceSettled?.()
   }
 }
 
@@ -2527,6 +2539,8 @@ async function loadScript(): Promise<void> {
   } finally {
     scriptLoading.value = false
   }
+  await existenceReady
+  if (!caseAlive.value) return
   void loadScriptVersions()
   void loadRepairRecords().then(() => assessRepairTailExpiry())
   void loadRepairEvents().then(() => {
@@ -2806,7 +2820,6 @@ onMounted(() => {
   void load()
   void loadScript()
   void loadDefects()
-  void loadBuiltinSummary()
 })
 
 onBeforeUnmount(() => {

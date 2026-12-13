@@ -18,7 +18,6 @@ import com.sixbean.testpike.aiservice.doc.domain.component.MultiLevelReducePlann
 import com.sixbean.testpike.aiservice.doc.domain.component.ModelAdaptiveBudget;
 import com.sixbean.testpike.aiservice.doc.domain.component.ReducePlan;
 import com.sixbean.testpike.aiservice.doc.domain.service.DocExtractService;
-import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.pipeline.RecallDirectiveSwitch;
 import com.sixbean.testpike.aiservice.llm.pipeline.ExhaustiveRecallDirectives;
@@ -324,10 +323,8 @@ public class DocExtractServiceImpl implements DocExtractService {
     static final String MERGE_INSTRUCTION =
             "归并为一个条目，合并结果必须逐字保留每条源条目标题与正文中出现的全部编号标识"
                     + "（形如 RQ-0007 的代号一个都不许丢），再融合各自的验收表述";
-    /** Semantic near-duplicate dedupe over requirement points: on clusters by
-     *  stated-rule/title similarity, off restores exact-title grouping only. */
-    static final String KEY_MERGE_SIMILARITY_ENABLED = "ai.doc.merge-similarity.enabled";
-    /** Similarity cut for the clustered candidates (0.5~1.0). */
+    /** Similarity cut for the semantic near-duplicate clusters (0.5~1.0):
+     *  rows stating one rule under different wordings cluster at this cut. */
     static final String KEY_MERGE_SIMILARITY_THRESHOLD = "ai.doc.merge-similarity-threshold";
     /** Factory cut: measured on the live cohort, 0.90 keeps reworded restatements
      *  of one rule and leaves neighbouring rules on different subjects apart. */
@@ -556,10 +553,12 @@ public class DocExtractServiceImpl implements DocExtractService {
                                     ContextBudgetPlanner.DEFAULT_OUTPUT_AMPLIFICATION,
                                     ContextBudgetPlanner::acceptsOutputAmplification,
                                     ContextBudgetPlanner::outputAmplificationOf))
-                    // : chapter-aligned grouping, hot-read per extraction.
-                    // Factory ON; only an explicit "false" restores the legacy
-                    // budget-only greedy face.
-                    .withChapterAligned(chapterAlignedEnabled())
+                    // R87-C: chapter-aligned grouping is unconditional on the
+                    // extraction plane. The park key was retired (the off row
+                    // only restored the cross-chapter weld this face exists to
+                    // prevent), so the assembly pins the aligned face here and
+                    // no path reads a hot key any more.
+                    .withChapterAligned(true)
                     // residual face: chapter-span cap rides the same
                     // hot-read discipline as the node caps — sealing a
                     // group when a NEW chapter would push its distinct chapter
@@ -738,9 +737,9 @@ public class DocExtractServiceImpl implements DocExtractService {
             recordFidelityQuiet(documentId, extractToken, chunks, fidelityBucketCount,
                     fidelityMeter, items, fidelitySourceTokens,
                     estimatePackageTokens(extractInput, estimator), foldLedgerJson(jointFold));
-            // landing gate — with ai.doc.anchor-required.enabled
-            // on (factory posture) a requirement point whose evidence could not
-            // be attributed to any source block is held back from the write.
+            // unconditional landing gate: a requirement point whose evidence
+            // could not be attributed to any source block is held back from
+            // the write.
             coreGateway.writeExtractionResult(documentId,
                     gateUnanchoredItems(documentId, extractToken, items), extractToken);
             reattachOpenAnchorLosses(message.projectId(), documentId);
@@ -844,8 +843,9 @@ public class DocExtractServiceImpl implements DocExtractService {
  * name-reality fix: the plane is fed the ORIGINAL chunk set (no
  * summary package since ) and buckets on the chapter-aligned face,
  * on every chapter transition, and only a single chapter busting the
- * ceiling splits mid-chapter. With ai.doc.chapter-aligned-grouping.enabled
- * explicitly off the shape reverts byte-identically to the budget-only face.
+ * ceiling splits mid-chapter (the R87-C retirement made this face
+ * unconditional; the legacy budget-only shape stays reproducible only
+ * through the explicit legacy pin on the planner).
  */
     private List<List<Map<String, Object>>> planFinalBuckets(List<Map<String, Object>> input,
                                                              ContextBudgetPlanner planner,
@@ -907,7 +907,7 @@ public class DocExtractServiceImpl implements DocExtractService {
         return "v1|finalMax=" + coreGateway.getSysConfig(
                         ContextBudgetPlanner.KEY_FINAL_BUCKET_MAX_TOKENS)
                 + "|overlap=" + overlapRatioFromConfig()
-                + "|chapter=" + chapterAlignedEnabled();
+                + "|chapter=on";
     }
 
     /**
@@ -1451,41 +1451,18 @@ public class DocExtractServiceImpl implements DocExtractService {
                 .toList();
     }
 
-    /** Collision clusters by the shared normalised title (mode B key — the
-     *  same single-source normalization the fold itself uses, no second key).
-     *  Blank-title rows are never clustered: there is nothing to merge on. */
-    private static List<List<Map<String, Object>>> duplicateTitleClusters(
-            List<Map<String, Object>> rows) {
-        Map<String, List<Map<String, Object>>> byTitle = new java.util.LinkedHashMap<>();
-        for (Map<String, Object> row : rows) {
-            if (!(row.get("title") instanceof String title)) {
-                continue;
-            }
-            String key = com.sixbean.testpike.common.util.TitleIdempotentMerge
-                    .normalizeTitle(title);
-            if (key.isBlank()) {
-                continue;
-            }
-            byTitle.computeIfAbsent(key, k -> new ArrayList<>()).add(row);
-        }
-        return byTitle.values().stream().filter(c -> c.size() > 1).toList();
-    }
-
     /**
-     * Duplicate clusters feeding the merge ring under the live similarity
-     * posture. With the semantic switch off this is the shipped exact-title
-     * grouping (zero drift). With it on, rows are clustered by
+     * Duplicate clusters feeding the merge ring. The shipped exact-title
+     * grouping alone let one rule restated under another wording survive as
+     * two separate points, so clustering always runs over
      * {@link com.sixbean.testpike.common.util.TitleIdempotentMerge#sameRuleScore}
      * (stronger of stated-rule and title similarity) at the configured
-     * threshold, so a rule restated under another wording reaches the same
-     * confirmation ring instead of being folded verbatim only.
+     * threshold: a rule restated under another wording reaches the same
+     * confirmation ring instead of being folded verbatim only. Clustering is
+     * candidate-only — no row is dropped or rewritten here.
      */
     private List<List<Map<String, Object>>> semanticDuplicateClusters(
             List<Map<String, Object>> rows) {
-        String enabledRaw = coreGateway.getSysConfig(KEY_MERGE_SIMILARITY_ENABLED);
-        if ("false".equalsIgnoreCase(String.valueOf(enabledRaw).trim())) {
-            return duplicateTitleClusters(rows);
-        }
         double threshold = parseSimilarityThreshold(
                 coreGateway.getSysConfig(KEY_MERGE_SIMILARITY_THRESHOLD));
         return nearDuplicateClusters(rows, threshold);
@@ -1829,7 +1806,7 @@ public class DocExtractServiceImpl implements DocExtractService {
                     BizErrorCode.AI_FORMAT_ERROR);
         }
         String chapter = ContextBudgetPlanner.renderGroupChapterLabel(
-                group, chapterAlignedEnabled());
+                group, true);
         Map<String, Object> block = Map.of("seq", groupSeq, "chapter", chapter, "content", text);
         if (perGroupResume) {
             groupSummaryCache.saveGroup(documentId, cacheToken(extractToken), groupSeq, block);
@@ -2502,19 +2479,6 @@ public class DocExtractServiceImpl implements DocExtractService {
         return raw == null || !"false".equalsIgnoreCase(raw.trim());
     }
 
-    /** hot key face: only an explicit "false" restores the legacy
- * budget-only grouping; missing/garbage keeps chapters aligned. */
-    private boolean chapterAlignedEnabled() {
-        String raw = coreGateway.getSysConfig(ContextBudgetPlanner.KEY_CHAPTER_ALIGNED_GROUPING);
-        return raw == null || !"false".equalsIgnoreCase(raw.trim());
-    }
-
-    /** landing-gate hot key: requirement points without an evidence
- * anchor are held back from the write while this stands on (factory=on,
- * missing/blank/garbage keeps the gate; only an explicit "false" restores
- * the legacy write-everything face). */
-    static final String KEY_ANCHOR_REQUIRED_ENABLED = "ai.doc.anchor-required.enabled";
-
     /** Joint-run hot key: comma list of wording that makes a requirement
      *  point non-testable; blank/missing keeps the shipped factory default
      *  list so the scan never goes silently blind. */
@@ -2522,33 +2486,23 @@ public class DocExtractServiceImpl implements DocExtractService {
 
     /** Gate the write-back through the anchor posture and report honestly:
      *  a held-back count is an operator-visible fact, so the process stream
-     *  gets one line naming the number and where to adjust it (the preview
-     *  face never shows an item that cannot jump back to its source text). */
+     *  gets one line naming the number and the reason (the preview face
+     *  never shows an item that cannot jump back to its source text). */
     private List<Map<String, Object>> gateUnanchoredItems(long documentId, String extractToken,
                                                           List<Map<String, Object>> items) {
-        if (!anchorRequiredEnabled()) {
-            return items;
-        }
         List<Map<String, Object>> anchored = items.stream()
                 .filter(item -> item.get("chunkId") instanceof Number)
                 .toList();
         int held = items.size() - anchored.size();
         if (held > 0) {
-            log.warn("F2 evidence-anchor validation held items documentId={} heldItems={} storedItems={} switch={}",
-                    documentId, held, anchored.size(), KEY_ANCHOR_REQUIRED_ENABLED);
+            log.warn("F2 evidence-anchor validation held items documentId={} heldItems={} storedItems={}",
+                    documentId, held, anchored.size());
             recordProcessEventQuiet(documentId, extractToken, "step",
                     "证据校验拦截 " + held + " 条需求点：证据摘录在原文中找不到对应段落，"
-                            + "未保存；如摘录无误，可在系统设置调整开关 " + KEY_ANCHOR_REQUIRED_ENABLED,
+                            + "未保存；可点击「查看原文」核对摘录出处后重新提取", // no-cjk-keep: on-screen process-event wording
                     java.util.Map.of("heldCount", held, "landedCount", anchored.size()));
         }
         return anchored;
-    }
-
-    /** Boolean face of {@link #KEY_ANCHOR_REQUIRED_ENABLED} (same hot-key
-     *  discipline as every other gate: only an explicit "false" turns it off). */
-    private boolean anchorRequiredEnabled() {
-        String raw = coreGateway.getSysConfig(KEY_ANCHOR_REQUIRED_ENABLED);
-        return raw == null || !"false".equalsIgnoreCase(raw.trim());
     }
 
     /**
@@ -2875,37 +2829,26 @@ public class DocExtractServiceImpl implements DocExtractService {
                 + "（提取链单次调用超时上限，留空沿用全局 llm.timeout-seconds），保存即生效，无需重启";
     }
 
-    /** Governance key: requirement-extraction behaviour directives (factory
-     *  default on, hot-reloaded; a published template row must retain the
-     *  output marker and the JSON contract so parser/mock routing stays intact). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.doc.extract-directives.enabled";
     /** Template row name of the behaviour-directive family consumed by this domain. */
     public static final String TEMPLATE_NAME = "doc-extract-directives";
     /** Template row domain of the behaviour-directive family consumed by this domain. */
     public static final String TEMPLATE_DOMAIN = "doc-extract";
 
     /**
-     * Behaviour-kernel head for requirement extraction (generation-pipeline
-     * generalisation): the gate / published-row / degrade sequence is
-     * single-sourced in BehaviorKernelAssembly (R40). Reads are fresh per run
-     * so an operator template edit lands on the next extraction task; a
-     * failing read degrades to the built-in contract and never takes the run down.
+     * Behaviour-kernel head for requirement extraction: the governance key
+     * was retired with the R87-B batch, so the published template row is
+     * always consulted through the shared always-on door (R40 single
+     * source). Reads stay fresh per run so an operator template edit lands
+     * on the next extraction task; a failing read degrades to the built-in
+     * contract and never takes the run down. A published row must retain
+     * the output marker and the JSON contract so parser/mock routing stays
+     * intact.
      */
     String extractDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHead(
-                coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED),
-                () -> coreGateway.promptTemplateLatestByStatus(TEMPLATE_NAME, TEMPLATE_DOMAIN,
-                        ChatBehaviorDirectives.PUBLISHED_STATUS),
-                buildSystemPrompt(),
-                "需求点提取行为指令模板读路径不可用，本轮提取改用内置指令模板");
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN, buildSystemPrompt(),
+                "requirement-extraction template read unavailable, using the built-in contract this run");
     }
-
-    /**
- * hot switch for the exhaustive-recall clause block. Ships ON
- * (AI features default on): a missing, blank or illegal read stays ON
- * with a warn naming the key; only false/0 turn the recall section off.
- */
-    public static final String KEY_RECALL_DIRECTIVE_ENABLED = "ai.doc.recall-directive.enabled";
 
     /**
  * Prompt-face generation tag : a literal change of the built-in
@@ -2935,27 +2878,23 @@ public class DocExtractServiceImpl implements DocExtractService {
     }
 
     /**
- * The recall paragraph when the hot switch is on, zero bytes when off
- * (the off state must stay byte-identical to the pre- prompt).
- * : the read-and-degrade sequence moved to the shared switch
- * piece once five faces consumed it (R40 single source).
+ * The recall paragraph: the governance key was retired with the R87-B
+ * batch, so the face always appends the shared clause block through the
+ * always-on door, byte-identical to the former on-state read path.
  */
     String recallSegment() {
-        return RecallDirectiveSwitch.segment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
+        return RecallDirectiveSwitch.segmentAlwaysOn();
     }
 
     /**
-     * Output-granularity paragraph, gated by the same instruction switch as the
-     * recall clause block: OFF keeps the legacy prompt byte-identical (zero
-     * injected bytes), ON appends the requirement-face clause set from the
+     * Output-granularity paragraph on the same always-on door family as the
+     * recall block, carrying the requirement-face clause set from the
      * single-source piece.
      */
     String granularitySegment() {
-        // Same switch read as the recall paragraph, through the shared piece so
-        // the two instruction paragraphs can never disagree (R40: one parser).
-        return RecallDirectiveSwitch.granularitySegment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+        // Same door family as the recall paragraph so the two instruction
+        // paragraphs can never disagree (R40: one parser).
+        return RecallDirectiveSwitch.granularitySegmentAlwaysOn(
                 RequirementGranularityContract.Face.REQUIREMENT);
     }
 

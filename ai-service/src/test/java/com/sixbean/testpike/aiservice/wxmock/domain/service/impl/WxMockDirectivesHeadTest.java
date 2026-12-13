@@ -13,11 +13,12 @@ import static org.mockito.Mockito.mock;
 
 /**
  * Behaviour-kernel wiring proof for the mini-program mock-generation leg
- * : the system head must come from the
- * shared L0 assembly single source, keeping the three-scenario mocks JSON
- * contract and the genkit placeholder rules on the built-in fallback side.
- * Assertion bodies live in BehaviorKernelHeadProbe (R40 — the three-path
- * contract is proven once, consumed per leg).
+ * after the R87-B retirement of its governance key: the system head must come
+ * from the shared L0 always-on assembly door with zero config reads, keeping
+ * the three-scenario mocks JSON contract and the genkit placeholder rules on
+ * the built-in fallback side. Assertion bodies live in
+ * BehaviorKernelHeadProbe (R40 — the always-on contract is proven once,
+ * consumed per leg).
  */
 class WxMockDirectivesHeadTest {
 
@@ -29,24 +30,18 @@ class WxMockDirectivesHeadTest {
             mock(AiCallLogWriter.class), new ObjectMapper(), mock(WxMockPromptTemplate.class));
 
     @Test
-    void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, WxMockServiceImpl.KEY_DIRECTIVES_ENABLED,
-                WxMockServiceImpl.TEMPLATE_NAME, WxMockServiceImpl.TEMPLATE_DOMAIN,
-                service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, WxMockServiceImpl.KEY_DIRECTIVES_ENABLED,
+    void publishedTemplateRowReplacesBuiltinContractAndClauseAppearsOnce() {
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, WxMockServiceImpl.TEMPLATE_NAME,
+                WxMockServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, WxMockServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, WxMockServiceImpl.TEMPLATE_NAME,
+                WxMockServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 }

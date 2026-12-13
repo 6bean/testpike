@@ -21,6 +21,7 @@ from chat_spectrum_support import (
 from conftest import (
     MOUNT_BUDGET_MS,
     chunk_vector_dims,
+    click_after_mount,
     open_exec_task_detail,
     s3_bucket,
     s3_client,
@@ -98,7 +99,7 @@ def test_citation_anchor_one_hop_reveal(page, collectors, api_client, uniq):
         chip = page.locator('[data-test="chat-cite-1"]')
         expect(chip).to_be_visible(timeout=15000)
         assert title in chip.inner_text(), f"chip must carry the cited title: {chip.inner_text()}"
-        chip.click()
+        click_after_mount(chip)
 
         expect(page).to_have_url(
             re.compile(r"#/knowledge\?docId=" + str(doc_id) + r"&chunkId=" + str(chunk_id)),
@@ -272,10 +273,10 @@ def test_extract_preview_chapter_label_open_and_pending_anchor(page, collectors,
         page.locator('[data-test="extract-source-close-btn"]').click()
         expect(source).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
-        # The pending-anchor guidance names the switch key literally (R32).
+        # The pending-anchor guidance names the hold outcome and repair door.
         body.locator('[data-test="extract-anchor-pending"]').hover()
         expect(page.locator(".el-popper:visible").filter(
-            has_text="ai.doc.anchor-required.enabled")).to_be_visible(timeout=8000)
+            has_text="确认入库时会被跳过")).to_be_visible(timeout=8000)  # no-cjk-keep: Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "chapter label open + pending anchor")
         assert_no_browser_issues(collectors["browser_issues"], "chapter label open + pending anchor")

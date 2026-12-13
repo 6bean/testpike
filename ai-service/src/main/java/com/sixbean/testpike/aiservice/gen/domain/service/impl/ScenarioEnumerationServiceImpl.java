@@ -17,7 +17,6 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.RecallDensityGate;
 import com.sixbean.testpike.aiservice.llm.domain.component.RegenerationFeedback;
-import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 import com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop;
 import com.sixbean.testpike.aiservice.llm.pipeline.DeliberationOutcome;
 import com.sixbean.testpike.aiservice.llm.pipeline.RecallDirectiveSwitch;
@@ -84,10 +83,6 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
     @Override
     public ScenarioEnumerationResult enumerate(String requirementText, int priority, long projectId,
                                                Long operatorId, long taskId) {
-        if (!SysConfigBooleans.on(coreGateway.getSysConfig(ScenarioStrategy.KEY_EXPAND_ENABLED))) {
-            // Switch off = legacy one-case-per-line path, zero model calls, zero drift.
-            return ScenarioEnumerationResult.disabled();
-        }
         int cap = ScenarioStrategy.scenarioCap(
                 coreGateway.getSysConfig(ScenarioStrategy.KEY_MAX_PER_REQUIREMENT));
         String kernelRoundsRaw = coreGateway.getSysConfig(DeliberationLoop.GOVERNANCE_KEY);
@@ -193,26 +188,21 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
     }
 
     /**
- * per-domain hot switch for the exhaustive-recall clause block on
- * the stage-0 scenario enumeration face (fail-soft ON, read single-sourced
- * in RecallDirectiveSwitch; OFF keeps the contract header byte-identical).
+ * Exhaustive-recall clause block on the stage-0 scenario enumeration face
+ * (governance key retired, R87-B): the always-on door is single-sourced in
+ * RecallDirectiveSwitch, so the published clause bytes ride every pass.
  */
-    public static final String KEY_RECALL_DIRECTIVE_ENABLED = "ai.gen.scenario-recall-directive.enabled";
-
-    /** Recall segment appended to the enumeration system message (zero bytes off). */
     String recallSegment() {
-        return RecallDirectiveSwitch.segment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
+        return RecallDirectiveSwitch.segmentAlwaysOn();
     }
 
     /**
-     * Output-granularity paragraph on the enumeration face, governed by the same
-     * switch: the face keeps the atomic-criterion and pending-placeholder guard
-     * and trims the requirement-specific five-way split. Off = zero bytes.
+     * Output-granularity paragraph on the enumeration face, same always-on
+     * posture: the face keeps the atomic-criterion and pending-placeholder
+     * guard and trims the requirement-specific five-way split.
      */
     String granularitySegment() {
-        return RecallDirectiveSwitch.granularitySegment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+        return RecallDirectiveSwitch.granularitySegmentAlwaysOn(
                 RequirementGranularityContract.Face.SCENARIO);
     }
 

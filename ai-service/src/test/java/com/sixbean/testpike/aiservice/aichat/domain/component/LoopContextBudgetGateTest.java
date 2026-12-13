@@ -68,6 +68,10 @@ class LoopContextBudgetGateTest {
 
     private static AiCtxConfigResolver resolverKeeping(int turns) {
         AiCtxConfigResolver resolver = mock(AiCtxConfigResolver.class);
+        // The resolver clamps the ratio to 10..100 with the properties default
+        // (95), so a mocked 0 is a state production cannot reach; stubbing it
+        // keeps the pass-through case testing the gate, not the mock default.
+        when(resolver.healPreflightRatio()).thenReturn(95);
         when(resolver.sessionKeepRecentTurns()).thenReturn(turns);
         return resolver;
     }

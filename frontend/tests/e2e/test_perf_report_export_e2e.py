@@ -17,6 +17,7 @@ import uuid
 
 import pytest
 from conftest import (BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS, perf_fixture_env_row, perf_fixture_report_rows, sweep_perf_report_fixture)
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(240), pytest.mark.xdist_group("perf-export")]
@@ -61,7 +62,7 @@ def test_perf_report_export_pdf_and_html(logged_in, api_client, collectors):
                 lambda r: "report-export" in r.url and "format=pdf" in r.url,
                 timeout=20000) as resp_info:
             with page.expect_download() as dl_info:
-                btn.click()
+                click_after_mount(btn)
         resp = resp_info.value
         assert resp.status == 200, f"export HTTP {resp.status}"
         cd = resp.headers.get("content-disposition", "")

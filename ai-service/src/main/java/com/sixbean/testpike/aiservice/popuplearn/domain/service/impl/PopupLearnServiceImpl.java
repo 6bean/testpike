@@ -48,13 +48,6 @@ public class PopupLearnServiceImpl implements PopupLearnService {
     
     private static final String FUNCTION_NAME = "弹窗规则学习";
 
-    /**
- * Governance switch of the behaviour-directive family for this leg (
- * per-domain upgrade): only an explicit 0/false closes the template read;
- * a missing row keeps directives on, same tri-state as the dialog family.
- */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.appauto.popup-learn-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "popup-learn-directives";
 
@@ -64,14 +57,14 @@ public class PopupLearnServiceImpl implements PopupLearnService {
     /**
      * Behaviour-kernel head for one learning call (R40 single source: gate,
      * read and degrade sequence live in BehaviorKernelAssembly). Fresh read per
-     * call; a closed gate performs zero template reads; a failing read degrades
+     * call with no governance gate; a missing row or failing read degrades
      * to the built-in contract and never takes the learning run down.
      */
     String behaviorDirectivesHead() {
         String localeTag = org.springframework.context.i18n.LocaleContextHolder
                 .getLocale().toLanguageTag();
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 PopupLearnPromptTemplate.systemContractFor(localeTag),
                 "behavior-directive template read path unavailable; this popup "
                         + "learning round falls back to the built-in contract",
@@ -90,7 +83,7 @@ public class PopupLearnServiceImpl implements PopupLearnService {
     VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
         String localeTag = org.springframework.context.i18n.LocaleContextHolder
                 .getLocale().toLanguageTag();
-        String gate = coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED);
+        String gate = BehaviorKernelAssembly.RETIRED_GATE_RAW;
         boolean englishTrack = "en-US".equals(
                 com.sixbean.testpike.common.config.XLocaleResolver.normalizeTag(localeTag));
         if (englishTrack || promptFamilyReader == null) {

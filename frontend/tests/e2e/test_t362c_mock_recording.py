@@ -15,6 +15,7 @@ from conftest import (BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, core_base_url
                       mock_plane_kill, mock_plane_start, mock_traffic_port,
                       s3_bucket, s3_client,
                       sql_query, upstream_port)
+from conftest import click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
@@ -158,7 +159,7 @@ def test_t362c_recording_replay_full_journey(logged_in, collectors, api_client, 
         page.reload(wait_until="domcontentloaded")
         open_btn = page.locator('[data-test="mock-recording-open"]')
         expect(open_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
-        open_btn.click()
+        click_after_mount(open_btn)
         dialog = page.locator('[data-test="mock-recording-start-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
         print("[GAUGE] mock-recording-start-dialog",

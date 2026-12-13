@@ -9,17 +9,17 @@ import com.sixbean.testpike.aiservice.perfdraft.domain.component.PerfDraftPrompt
 import com.sixbean.testpike.aiservice.support.LocaleClauseProbe;
 import org.junit.jupiter.api.Test;
 
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * Output-language clause seam for the load-test drafting head :
  * the drafting system prompt must carry the shared directive clause exactly
  * once per assembly, following the thread locale the HTTP sync path bound
  * from X-Locale, so drafted step sentences follow the UI language of the
- * originating wizard request. The built-in contract bytes keep their own
- * shape — the locale track only decides the answer language (same door as
+ * originating wizard request. With the governance key retired and no template
+ * row in the bare mock, the always-on door degrades to the built-in contract,
+ * pinning only the clause behaviour — the contract bytes keep their own
+ * shape, the locale track only decides the answer language (same door as
  * rows 14, 15 and 16).
  */
 class PerfDraftLocaleClauseTest {
@@ -31,9 +31,6 @@ class PerfDraftLocaleClauseTest {
             new PerfDraftPromptTemplate(new ObjectMapper()));
 
     private String draftHeadBoundTo(String localeTag) {
-        // Governance key closed = built-in contract head, so this suite pins
-        // only the clause behaviour without template rows.
-        when(coreGateway.getSysConfig(anyString())).thenReturn("0");
         return LocaleClauseProbe.headBoundTo(localeTag, service::behaviorDirectivesHead);
     }
 

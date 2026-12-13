@@ -14,19 +14,18 @@ import org.junit.jupiter.api.Test;
 import static org.mockito.Mockito.mock;
 
 /**
- * Behaviour-kernel wiring proof for the dialog repair-draft head (
- * per-domain upgrade, group 3b half-leg). The dialog leg shares the B4
- * vocabulary — same governance key, same template family — and delegates the
- * gate/read/degrade sequence to the single-source assembly, so the contract is
- * proven through the shared probe instead of per-leg assertion bodies:
- * a published template row replaces the built-in contract, an explicitly
- * closed gate performs zero template reads, and a failing read degrades to
- * the built-in contract without breaking the draft run. The kernel invariant
- * is appended exactly once on every path.
+ * Behaviour-kernel wiring proof for the dialog repair-draft head after the
+ * R87-B key retirement. The dialog leg shares the B4 vocabulary — same
+ * template family — and delegates the read/degrade sequence to the
+ * single-source always-on assembly, so the contract is proven through the
+ * shared probe instead of per-leg assertion bodies: the published template
+ * row replaces the built-in contract with zero config reads (the retirement
+ * pin), and a failing read degrades to the built-in contract without
+ * breaking the draft run. The kernel invariant is appended exactly once.
  */
 class RepairProposalDirectivesHeadTest {
 
-    /** Built-in contract prefix used by the probe's three-path assertions. */
+    /** Built-in contract prefix used by the probe's assertions. */
     private static final String BUILTIN_PREFIX = "你是 UI 自动化测试脚本修复助手";
 
     private final CoreGateway gateway = mock(CoreGateway.class);
@@ -36,10 +35,9 @@ class RepairProposalDirectivesHeadTest {
             mock(AiCallLogWriter.class), new ObjectMapper());
 
     @Test
-    void publishedTemplateRowBecomesHeadAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
+    void publishedTemplateRowBecomesHeadAndRetiredKeyIsNeverRead() {
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
                 gateway,
-                ScriptRepairLoopServiceImpl.KEY_DIRECTIVES_ENABLED,
                 ScriptRepairLoopServiceImpl.TEMPLATE_NAME,
                 ScriptRepairLoopServiceImpl.TEMPLATE_DOMAIN,
                 generator::behaviorDirectivesHead,
@@ -47,19 +45,11 @@ class RepairProposalDirectivesHeadTest {
     }
 
     @Test
-    void closedGovernanceGateSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                gateway,
-                ScriptRepairLoopServiceImpl.KEY_DIRECTIVES_ENABLED,
-                generator::behaviorDirectivesHead,
-                BUILTIN_PREFIX);
-    }
-
-    @Test
     void failingTemplateReadDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
                 gateway,
-                ScriptRepairLoopServiceImpl.KEY_DIRECTIVES_ENABLED,
+                ScriptRepairLoopServiceImpl.TEMPLATE_NAME,
+                ScriptRepairLoopServiceImpl.TEMPLATE_DOMAIN,
                 generator::behaviorDirectivesHead,
                 BUILTIN_PREFIX);
     }

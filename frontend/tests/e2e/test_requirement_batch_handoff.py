@@ -153,7 +153,7 @@ def test_extract_confirm_one_click_into_batch(page, collectors, api_client, uniq
         doc_id, name, _sha = upload_doc(api_client, pid, uniq, "hb", content=content)
         _wait_parsed(doc_id)
 
-        # The shipped anchor gate (ai.doc.anchor-required.enabled, factory on)
+        # The shipped evidence-anchor gate stands unconditional now
         # refuses anchor-less preview rows by design: every row the live
         # extraction chain books carries a server-stamped chunkId. Seed the same
         # shape, otherwise the confirm lands nothing and the hand-off never opens.

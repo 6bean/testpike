@@ -777,8 +777,7 @@ public class RequirementServiceImpl implements RequirementService {
     private static ServiceException duplicateRefusal(DedupCandidate existing) {
         return new ServiceException(String.format(
                 "已存在同名或高相似需求点（id=%d，标题《%s》），本次新建被重复检出拦截；"
-                        + "请先更新既有条目，如确属不同需求请调整标题。"
-                        + "该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）",
+                        + "请先更新既有条目，如确属不同需求请调整标题。", // no-cjk-keep: zh refusal wording
                 existing.id(), existing.title()),
                 BizErrorCode.VALIDATION_ERROR);
     }

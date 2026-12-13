@@ -565,6 +565,8 @@ public enum PublicEndpointRegistry {
     API_TOKENS_REVOKE("DELETE", "/api/v1/api-tokens/{id}/revoke", "revoke Token (own+ADMIN decided in core)"),
     /** GA3 per-token usage read (owner ∪ admin read-through decided once in core; binding a MANAGE key would shrink the self-service surface, so it stays exempt). */
     API_TOKENS_USAGE("GET", "/api/v1/api-tokens/{id}/usage", "token call statistics (owner or delegate viewer, decided in core)"),
+    /** Catalog options for the token form allowlist picker; registry content is caller-independent and the core side answers with the visible set for the caller, so the bridge stays a pure pass-through exempt face. */
+    API_TOKENS_MCP_TOOL_CATALOG("GET", "/api/v1/api-tokens/mcp-tool-catalog", "MCP tool catalog options (self-service read, decided in core)"),
  
     IMPORT_CASES("POST", "/api/v1/import/cases", "batch case import (K6 member and non-development gate)"),
     

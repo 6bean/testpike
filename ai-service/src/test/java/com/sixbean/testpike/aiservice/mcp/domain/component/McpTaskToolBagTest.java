@@ -19,9 +19,9 @@ class McpTaskToolBagTest {
     }
 
     private static McpTaskToolBag bag(int budget, McpToolSession... sessions) {
-        // the bag now requires a gate; legacy assertions keep raw-outbound semantics = gate off
+        // the gate is required and unconditional: every outbound body is scrubbed
         return new McpTaskToolBag(List.of(sessions), budget, 42L, List.of(),
-                new McpOutboundDesensitizeGate(false));
+                new McpOutboundDesensitizeGate());
     }
 
     
@@ -93,7 +93,7 @@ class McpTaskToolBagTest {
                 List.of(com.sixbean.testpike.aiservice.mcp.infrastructure.remote
                         .McpInvocationRemoteInput.fail(99L, 2L, "(connect)", null,
                                 "端点拒绝鉴权（HTTP 401）", null, null)),
-                new McpOutboundDesensitizeGate(false));
+                new McpOutboundDesensitizeGate());
         b.callKnowledgeTools("q", List.of("kb"));
         assertEquals(2, b.invocationTraces().size());
         assertEquals(Integer.valueOf(0), b.invocationTraces().get(0).success(), "握手失败链路留痕 success=0");

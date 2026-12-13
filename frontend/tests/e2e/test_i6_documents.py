@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, BASE_URL, assert_no_errors,
                       _env_int,
                       inject_user_token, row_cmd, sql_query)
+from conftest import click_after_mount
 from doc_page_fixtures import ensure_upload_set
 
 
@@ -170,7 +171,7 @@ def test_i6_documents_upload_manage(page, collectors, api_client, uniq):
         confirm_box = page.locator('.el-message-box')
         expect(confirm_box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(confirm_box).to_contain_text("分块")
-        confirm_box.locator('button:has-text("确认删除")').click()
+        click_after_mount(confirm_box.locator('button:has-text("确认删除")'))  # no-cjk-keep: rendered UI text is the assertion target
         expect(page.locator('.el-message--success').filter(has_text="文档已删除").first).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="doc-table"] tbody tr')
                .filter(has_text=f"I6需求文档{uniq}")).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target

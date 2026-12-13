@@ -29,23 +29,17 @@ class MatrixSampleDirectivesHeadTest {
 
     @Test
     void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, MatrixSampleServiceImpl.KEY_DIRECTIVES_ENABLED,
-                MatrixSampleServiceImpl.TEMPLATE_NAME, MatrixSampleServiceImpl.TEMPLATE_DOMAIN,
-                service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, MatrixSampleServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, MatrixSampleServiceImpl.TEMPLATE_NAME,
+                MatrixSampleServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, MatrixSampleServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, MatrixSampleServiceImpl.TEMPLATE_NAME,
+                MatrixSampleServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 }

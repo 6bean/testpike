@@ -17,8 +17,9 @@ import java.util.List;
 /**
  * Stage0 scenario preview ledger implementation .
  * <p>One line = one enumeration through the ai-service leg = one stored draft
- * row; the switch-off shape writes nothing so the legacy one-case-per-line
- * flow costs zero and drifts zero. Rows keep the ring accounting (rounds,
+ * row; the legacy disabled shape (an older peer during a rolling upgrade, the
+ * retired door) writes nothing so the old one-case-per-line flow costs zero
+ * and drifts zero. Rows keep the ring accounting (rounds,
  * model calls, residual disputes) next to the scenario JSONB so the selection
  * UI can surface a non-converged list honestly.
  */

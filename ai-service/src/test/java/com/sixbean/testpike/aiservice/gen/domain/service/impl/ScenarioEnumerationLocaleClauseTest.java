@@ -14,9 +14,7 @@ import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * Output-language clause wiring proof for the stage-0 scenario enumeration
@@ -76,13 +74,10 @@ class ScenarioEnumerationLocaleClauseTest {
     }
 
     @Test
-    void recallGateOffPromptStillCarriesExactlyOneClause() {
-        when(coreGateway.getSysConfig(
-                eq(ScenarioEnumerationServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED)))
-                .thenReturn("0");
+    void alwaysOnPromptStillCarriesExactlyOneClause() {
         LocaleContextHolder.setLocale(Locale.US);
         String prompt = service.enumerationSystemPrompt();
         assertEquals(1, countClause(prompt),
-                "switching the recall block off must not drop or duplicate the clause");
+                "the always-on recall and granularity blocks must not drop or duplicate the clause");
     }
 }

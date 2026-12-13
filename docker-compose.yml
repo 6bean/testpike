@@ -237,7 +237,7 @@ services:
   # port is an env key with a shipped default so installs can remap freely.
   tp-core:
     profiles: ["app"]
-    image: testpike/core:${TP_IMAGE_TAG:-local}
+    image: ${TP_IMAGE_PREFIX:-testpike}/core:${TP_IMAGE_TAG:-local}
     container_name: ${TP_CONTAINER_PREFIX:-testpike}-core
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -271,7 +271,7 @@ services:
 
   tp-admin:
     profiles: ["app"]
-    image: testpike/admin:${TP_IMAGE_TAG:-local}
+    image: ${TP_IMAGE_PREFIX:-testpike}/admin:${TP_IMAGE_TAG:-local}
     container_name: ${TP_CONTAINER_PREFIX:-testpike}-admin
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -301,7 +301,7 @@ services:
 
   tp-api:
     profiles: ["app"]
-    image: testpike/api:${TP_IMAGE_TAG:-local}
+    image: ${TP_IMAGE_PREFIX:-testpike}/api:${TP_IMAGE_TAG:-local}
     container_name: ${TP_CONTAINER_PREFIX:-testpike}-api
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -331,7 +331,7 @@ services:
 
   tp-ai-service:
     profiles: ["app"]
-    image: testpike/ai-service:${TP_IMAGE_TAG:-local}
+    image: ${TP_IMAGE_PREFIX:-testpike}/ai-service:${TP_IMAGE_TAG:-local}
     container_name: ${TP_CONTAINER_PREFIX:-testpike}-ai-service
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -370,7 +370,7 @@ services:
   # plane works out of the box; pin one key only for capacity isolation.
   tp-mock-server:
     profiles: ["app"]
-    image: testpike/mock-server:${TP_IMAGE_TAG:-local}
+    image: ${TP_IMAGE_PREFIX:-testpike}/mock-server:${TP_IMAGE_TAG:-local}
     container_name: ${TP_CONTAINER_PREFIX:-testpike}-mock-server
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -401,14 +401,18 @@ services:
 
   tp-web:
     profiles: ["app"]
-    image: testpike/web:${TP_IMAGE_TAG:-local}
+    image: ${TP_IMAGE_PREFIX:-testpike}/web:${TP_IMAGE_TAG:-local}
     container_name: ${TP_CONTAINER_PREFIX:-testpike}-web
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.frontend
     environment:
-      TP_ADMIN_UPSTREAM: "${TP_ADMIN_UPSTREAM:-testpike-admin}"
-      TP_API_UPSTREAM: "${TP_API_UPSTREAM:-testpike-api}"
+      # Upstreams address the compose service aliases (tp-admin / tp-api /
+      # tp-mock-server), the same posture the mock door already used: aliases
+      # stay valid under any TP_CONTAINER_PREFIX, so a second instance on the
+      # same host resolves its own backends instead of the first stack's.
+      TP_ADMIN_UPSTREAM: "${TP_ADMIN_UPSTREAM:-tp-admin}"
+      TP_API_UPSTREAM: "${TP_API_UPSTREAM:-tp-api}"
       TP_ADMIN_PORT: "8081"    # in-container admin port (nginx upstream template input)
       TP_API_PORT: "8082"      # in-container api port
       TP_MOCK_UPSTREAM: "${TP_MOCK_UPSTREAM:-tp-mock-server}"  # in-stack mock traffic door: compose service alias stays valid under any container prefix
@@ -471,7 +475,7 @@ services:
   # value below is env-key indirection resolved from the install .env.
   tp-executor:
     profiles: ["executor"]
-    image: testpike/executor:${TP_IMAGE_TAG:-local}
+    image: ${TP_IMAGE_PREFIX:-testpike}/executor:${TP_IMAGE_TAG:-local}
     container_name: ${TP_CONTAINER_PREFIX:-testpike}-executor
     build:
       context: .
@@ -496,7 +500,7 @@ services:
 
   tp-fixtures:
     profiles: ["executor"]
-    image: testpike/executor:${TP_IMAGE_TAG:-local}
+    image: ${TP_IMAGE_PREFIX:-testpike}/executor:${TP_IMAGE_TAG:-local}
     container_name: ${TP_CONTAINER_PREFIX:-testpike}-fixtures
     # Override the image entrypoint: the shared executor image boots the
     # runner by default; an un-overridden fixture container would register

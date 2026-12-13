@@ -24,8 +24,11 @@ import pytest
 from conftest import (
     BASE_URL,
     assert_no_errors,
+    click_after_mount,
     nav_to,
-    sql_query, MOUNT_BUDGET_MS)
+    sql_query,
+    MOUNT_BUDGET_MS,
+)
 from issues_monitor import assert_no_browser_issues
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
@@ -312,7 +315,7 @@ def test_r81_dead_letter_doors_spectrum(logged_in, collectors):
         queue_row.wait_for(state="visible", timeout=15000)
 
         # Door 1: bulk replay confirm dialog, queue scope.
-        queue_row.locator('[data-test="dead-letter-queue-replay-open"]').click()
+        click_after_mount(queue_row.locator('[data-test="dead-letter-queue-replay-open"]'))
         batch_dialog = page.locator('[data-test="dead-letter-batch-dialog"]')
         batch_dialog.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(

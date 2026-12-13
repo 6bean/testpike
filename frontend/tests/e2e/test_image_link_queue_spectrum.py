@@ -85,6 +85,25 @@ def _seed_ledger(doc_id: int) -> None:
         " SET ocr_text = 'prototype page 39 top nav / account / password / submit / required hint 首页',"
         " ocr_engine = 'native-ocr-worker', ocr_at = now(), ocr_status = 1"
         " WHERE document_id = %d AND page_no = 39" % doc_id)
+    # Vision ledger rows for the drawer step, booked in both real shapes: the
+    # document-level transcription run and the picture-level summary run the
+    # drawer must surface through the document door (the transcription legs
+    # belong to the ai-service pipeline's own spectra, not this page's).
+    sql_query(
+        "INSERT INTO tp_vision_run (feature, target_type, target_id, input_digest,"
+        " prompt_version, model, status, prompt_tokens, completion_tokens,"
+        " duration_ms, finished_at)"
+        " SELECT 'prototype-summary', 'document-image',"
+        " 'asset-' || i.id::text, 'digestq1', 'v3', 'vision-model-a',"
+        " 'succeeded', 1200, 300, 4200, now()"
+        " FROM tp_document_image i WHERE i.document_id = %d AND i.page_no = 39" % doc_id)
+    sql_query(
+        "INSERT INTO tp_vision_run (feature, target_type, target_id, input_digest,"
+        " prompt_version, model, status, prompt_tokens, completion_tokens,"
+        " duration_ms, finished_at)"
+        " VALUES ('verbatim-transcript', 'document-image', '%d',"
+        " 'digestq2', 'v3', 'vision-model-a',"
+        " 'succeeded', 2400, 640, 9800, now())" % doc_id)
     # Semantic pending candidates: confidence rises with page_no so the top
     # row of page one is deterministically proto-page-40 (0.98 -> 98%).
     sql_query(
@@ -341,10 +360,12 @@ def test_image_link_queue_journey(page, collectors, api_client, uniq):
 
     # Vision analysis ledger: the queue toolbar opens one drawer that answers
     # every booked vision run of this document's pictures (the revisit door of
-    # R67 carried onto the ledger). This run transcribed the document's
-    # pictures, so the drawer lists those booked rows honestly (face, status,
-    # start time) instead of faking an empty state; the face filter narrows to
-    # one face and the empty line appears only when that face booked nothing.
+    # R67 carried onto the ledger). The fixture books both real shapes — the
+    # document-level transcription row and the picture-level summary row the
+    # server must resolve through the document door — so the drawer lists them
+    # honestly (face, status, start time) instead of faking an empty state;
+    # the face filter narrows to one face and the empty line appears only when
+    # that face booked nothing.
     # Its geometry stays constant (R81): a short body never grows a scrollbar
     # and nothing is bled sideways behind the drawer edge.
     page.locator('[data-test="img-queue-vision-ledger-btn"]').click()
@@ -353,10 +374,17 @@ def test_image_link_queue_journey(page, collectors, api_client, uniq):
     ledger_body = ledger.locator('[data-test="vision-ledger-body"]')
     expect(ledger_body).to_be_visible()
     expect(ledger.locator('[data-test="vision-ledger-table"]')).to_have_count(1)
-    first_run = ledger.locator(".el-table__body tr").first
+    runs = ledger.locator(".el-table__body tr")
+    expect(runs).to_have_count(2)
+    first_run = runs.first
     expect(first_run.locator('[data-test="vision-ledger-face"]')).to_have_text(
         "逐字转录")  # no-cjk-keep: face label under assertion
     expect(first_run.locator('[data-test="vision-ledger-status"]')).to_have_text(re.compile(r"\S"))
+    # The picture-level booking rides the same document door: the summary row
+    # of page 39's picture must be listed even though the ledger books it as
+    # 'asset-<imageId>' instead of the document id.
+    expect(runs.nth(1).locator('[data-test="vision-ledger-face"]')).to_have_text(
+        "原型图摘要")  # no-cjk-keep: face label under assertion
     ledger.locator('[data-test="vision-ledger-feature-filter"]').click()
     page.locator(".el-select-dropdown__item").filter(
         has_text="视觉定位").first.click()  # no-cjk-keep: face label under assertion

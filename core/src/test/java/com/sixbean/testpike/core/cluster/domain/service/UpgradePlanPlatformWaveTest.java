@@ -8,7 +8,6 @@ import com.sixbean.testpike.core.cluster.api.dto.UpgradePlanCreateInput;
 import com.sixbean.testpike.core.cluster.api.dto.UpgradePlanInfo;
 import com.sixbean.testpike.core.cluster.api.dto.UpgradePlanStepView;
 import com.sixbean.testpike.core.cluster.domain.component.WavePlanGenerator;
-import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +43,6 @@ class UpgradePlanPlatformWaveTest {
     private static final String NODE = "wave-t355b-n1";
     private static final String OPERATOR = "t355b-test";
     private static final String SECOND_REVIEWER = "t355b-reviewer";
-    private static final String DUAL_REVIEW_KEY = "release.production.dual-review";
 
     @Autowired
     private UpgradePlanService planService;
@@ -55,14 +53,11 @@ class UpgradePlanPlatformWaveTest {
     @Autowired
     private UpgradePipelineAdvanceService advanceService;
     @Autowired
-    private ConfigCacheHolder configCacheHolder;
-    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     @AfterEach
     void cleanAll() {
-        configCacheHolder.remove(DUAL_REVIEW_KEY);
         List<Long> planIds = jdbcTemplate.queryForList(
                 "SELECT id FROM tp_upgrade_plan WHERE operator = ?", Long.class, OPERATOR);
         for (Long id : planIds) {
@@ -142,21 +137,19 @@ class UpgradePlanPlatformWaveTest {
         return planService.create(productionPlatformPlan(window));
     }
 
-    // ---------- production dual-review gate (decision E, pack D back half) ----------
+    // ---------- production dual-review gate (always enforced after the switch retired) ----------
 
     @Test
-    void start_dualReviewStrict_productionPlanWithoutWindow_rejects() {
+    void start_productionPlanWithoutWindow_rejects() {
         UpgradePlanInfo plan = createProductionPlan(null);
-        configCacheHolder.put(DUAL_REVIEW_KEY, "1");
         ServiceException e = assertThrows(ServiceException.class, () -> planService.start(plan.id()));
         assertTrue(e.getMessage().contains("维护窗口"),
                 "开严+生产申报缺维护窗口=人话拒启动，当前=" + e.getMessage());
     }
 
     @Test
-    void start_dualReviewStrict_productionPlanUnreviewed_rejects() {
+    void start_productionPlanUnreviewed_rejects() {
         UpgradePlanInfo plan = createProductionPlan("2026-10-14 02:00–02:30");
-        configCacheHolder.put(DUAL_REVIEW_KEY, "1");
         ServiceException e = assertThrows(ServiceException.class, () -> planService.start(plan.id()));
         assertTrue(e.getMessage().contains("复核"),
                 "开严+已申报窗口但未第二人复核=拒启动，当前=" + e.getMessage());
@@ -165,7 +158,6 @@ class UpgradePlanPlatformWaveTest {
     @Test
     void confirmDualReview_bySecondPerson_thenStart_running() {
         UpgradePlanInfo plan = createProductionPlan("2026-10-14 02:00–02:30");
-        configCacheHolder.put(DUAL_REVIEW_KEY, "1");
         UpgradePlanInfo reviewed = planService.confirmDualReview(plan.id(), SECOND_REVIEWER);
         assertEquals(SECOND_REVIEWER, reviewed.reviewedBy(),
                 "复核人落列=第二人身份，start 闸消费此列");
@@ -176,7 +168,6 @@ class UpgradePlanPlatformWaveTest {
     @Test
     void confirmDualReview_selfReview_rejectsDualReviewEssence() {
         UpgradePlanInfo plan = createProductionPlan("2026-10-14 02:00–02:30");
-        configCacheHolder.put(DUAL_REVIEW_KEY, "1");
         ServiceException e = assertThrows(ServiceException.class,
                 () -> planService.confirmDualReview(plan.id(), OPERATOR));
         assertTrue(e.getMessage().contains("本人"),
@@ -184,12 +175,14 @@ class UpgradePlanPlatformWaveTest {
     }
 
     @Test
-    void start_dualReviewOff_productionPlan_startsPermissively() {
+    void start_productionPlanWithoutWindow_rejectsEvenWithRowAbsent() {
         UpgradePlanInfo plan = createProductionPlan(null);
-        // key absent = default 0 (permissive, decision E default; hot key flips strictness)
-        UpgradePlanInfo running = planService.start(plan.id());
-        assertEquals("RUNNING", running.status(),
-                "开关关=非生产口径直接启动（默认宽松，禁硬编码开严）");
+        // The toggle row is gone from the shipped baseline: production-declared
+        // plans always need the window + second-person review before start.
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> planService.start(plan.id()));
+        assertEquals("plan.upgrade.review_window_required", e.getMessageKey(),
+                "retiring the switch must not weaken the gate");
     }
 
     @Test

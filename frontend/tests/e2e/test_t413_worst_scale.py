@@ -17,7 +17,15 @@ d) 200-row first paint is covered by expect auto-wait, no hard sleeps.
 """
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, inject_token, pick_apitest_request, sql_query, MOUNT_BUDGET_MS
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    inject_token,
+    pick_apitest_request,
+    sql_query,
+)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
@@ -53,7 +61,7 @@ def test_t413_worst_scale_two_click_reach(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="api-test-page"]')).to_be_visible(timeout=15000)
 
         # header context lands the scale project (single pick)
-        page.locator('[data-test="project-ctx-select"]').click()
+        click_after_mount(page.locator('[data-test="project-ctx-select"]'))
         page.locator(
             f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{proj_name}"):visible'
         ).first.click()

@@ -28,6 +28,7 @@ from conftest import (MOUNT_BUDGET_MS,
     seed_project,
     sql_query,
 )
+from conftest import press_after_mount
 
 DEAD_CASE_ID = 999999999
 
@@ -160,8 +161,7 @@ def test_case_list_answers_honestly_when_the_carried_case_is_missing(
         # The execution screen keeps polling, so the dialog's box never settles
         # for a pointer click; the box autofocuses the confirm button, and the
         # keyboard activation is the same door (asserted by the URL below).
-        confirm.focus()
-        page.keyboard.press("Enter")
+        press_after_mount(confirm, "Enter")
 
         expect(page).to_have_url(
             re.compile(rf"#/cases/{DEAD_CASE_ID}$"), timeout=15000
@@ -243,8 +243,7 @@ def test_execution_screen_answers_honestly_when_the_carried_case_has_no_run(
         # The execution screen keeps polling, so the dialog's box never settles
         # for a pointer click; the box autofocuses the confirm button, and the
         # keyboard activation is the same door (asserted by the URL below).
-        confirm.focus()
-        page.keyboard.press("Enter")
+        press_after_mount(confirm, "Enter")
 
         expect(page).to_have_url(
             re.compile(rf"#/cases/{DEAD_CASE_ID}$"), timeout=15000

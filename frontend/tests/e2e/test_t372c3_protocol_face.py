@@ -27,6 +27,7 @@ from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header cont
 from conftest import (
     BASE_URL,
     assert_no_errors,
+    click_after_mount,
     nav_to,
 )
 
@@ -82,7 +83,7 @@ def test_t372_protocol_face_switch_and_persist(logged_in, collectors, api_client
     pick_apitest_collection(page, f"协议集合{uniq}")
 
     # New request: name + path, protocol still http by default.
-    page.locator('[data-test="apitest-new-request-btn"]').click()
+    click_after_mount(page.locator('[data-test="apitest-new-request-btn"]'))
     page.locator('[data-test="apitest-request-name"]').fill(f"行情推送{uniq}")
     page.locator('[data-test="apitest-url-path"]').fill("/ws/quotes")
 
@@ -107,7 +108,10 @@ def test_t372_protocol_face_switch_and_persist(logged_in, collectors, api_client
     _select(page, "apitest-protocol-select", "HTTP")
     page.locator('[data-test="assertion-type-0"]').click()
     opts = page.locator(".el-select-dropdown:visible .el-select-dropdown__item")
-    expect(opts).to_have_count(6, timeout=5000)
+    # Six base http types plus the four agent-trajectory types (call_count_max,
+    # call_order, terminal_closed, tool_called) that landed after this journey was
+    # written; the trajectory face itself is pinned by the dedicated journey.
+    expect(opts).to_have_count(10, timeout=5000)
     http_texts = opts.all_inner_texts()
     assert HTTP_ONLY_LABEL in http_texts, f"http 面应恢复「状态码」型，实际 {http_texts}"
     opts.filter(has_text=HTTP_ONLY_LABEL).first.click()

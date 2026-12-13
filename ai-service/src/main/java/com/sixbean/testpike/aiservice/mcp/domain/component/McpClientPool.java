@@ -20,10 +20,6 @@ public class McpClientPool {
 
  
     public static final String CALL_BUDGET_KEY = "mcp.call-budget";
-
-    /** Outbound desensitization switch key (hot-updatable; factory default on,
-     * an explicit "false" is the enterprise pass-through downgrade tier). */
-    public static final String OUTBOUND_ENFORCE_KEY = McpOutboundDesensitizeGate.ENFORCE_KEY;
  
     static final int DEFAULT_BUDGET = 8;
     
@@ -51,7 +47,8 @@ public class McpClientPool {
         } catch (Exception e) {
             log.warn("MCP assembly fetch failed (zero tools for this task, generation not blocked) projectId={}: {}",
                     projectId, e.getMessage());
-            return new McpTaskToolBag(List.of(), budget, taskId, null, outboundGate());
+            return new McpTaskToolBag(List.of(), budget, taskId, null,
+                    new McpOutboundDesensitizeGate());
         }
         List<McpToolSession> ready = new ArrayList<>();
         List<McpInvocationRemoteInput> traces = new ArrayList<>();
@@ -70,7 +67,8 @@ public class McpClientPool {
             }
             ready.add(session);
         }
-        return new McpTaskToolBag(ready, budget, taskId, traces, outboundGate());
+        return new McpTaskToolBag(ready, budget, taskId, traces,
+                new McpOutboundDesensitizeGate());
     }
 
  
@@ -107,22 +105,5 @@ public class McpClientPool {
     private int resolveBudget() {
         return SysConfigInts.positiveInt(coreGateway.getSysConfig(CALL_BUDGET_KEY),
                 DEFAULT_BUDGET);
-    }
-
-    /**
- * outbound desensitization gate for one task (K8 key
- * {@code ai.mcp.outbound-desensitize-enforce}, hot-updatable, default on).
- * Only an explicit "false" downgrades to pass-through; a missing or
- * unreadable value keeps the gate on (fail-closed, silent downgrade banned).
- */
-    private McpOutboundDesensitizeGate outboundGate() {
-        String value;
-        try {
-            value = coreGateway.getSysConfig(OUTBOUND_ENFORCE_KEY);
-        } catch (Exception e) {
-            log.warn("outbound enforce key read failed, keeping gate on: {}", e.getMessage());
-            value = null;
-        }
-        return McpOutboundDesensitizeGate.fromRawValue(value);
     }
 }

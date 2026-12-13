@@ -125,8 +125,8 @@ def _post_mcp(url, token, timeout, payload=None):
         return None, ""
 
 
-def _tools_face(body):
-    """Extract the tools list from a JSON or SSE-framed tools/list reply; None = unreadable."""
+def _tools_result(body):
+    """First JSON-RPC result dict in a tools/list reply (JSON or SSE-framed); None = unreadable."""
     for chunk in body.replace("data:", "\n").splitlines():
         chunk = chunk.strip()
         if not chunk.startswith("{"):
@@ -135,10 +135,25 @@ def _tools_face(body):
             parsed = json.loads(chunk)
         except ValueError:
             continue
-        face = (parsed.get("result") or {}).get("tools")
-        if isinstance(face, list):
-            return face
+        result = parsed.get("result")
+        if isinstance(result, dict):
+            return result
     return None
+
+
+def _tools_face(body):
+    """Extract the tools list from a JSON or SSE-framed tools/list reply; None = unreadable."""
+    face = (_tools_result(body) or {}).get("tools")
+    return face if isinstance(face, list) else None
+
+
+def _empty_face_hint(body):
+    """Actionable hint the api service attaches to an empty tools/list result (_meta)."""
+    meta = (_tools_result(body) or {}).get("_meta")
+    if not isinstance(meta, dict):
+        return None
+    hint = meta.get("testPike/empty-face")
+    return hint if isinstance(hint, str) and hint.strip() else None
 
 
 def mcp_handshake(base, token=None, timeout=5):
@@ -174,9 +189,13 @@ def mcp_handshake(base, token=None, timeout=5):
         face = _tools_face(t_body) if t_status == 200 else None
         if face is not None and not face:
             out["status"] = "empty-tools"
-            out["detail"] = ("tools/list answered an empty visible face — no served scope "
-                             "family is granted to this token; attach a family scope or the "
-                             "mcp.* wildcard on the API Token page and retry")
+            # The api service already names the scope roster, the console repair door and
+            # the grant-then-retry semantics on the reply itself; surface that single
+            # source verbatim. Doors without the hint keep the generic three-element text.
+            out["detail"] = _empty_face_hint(t_body) or (
+                "tools/list answered an empty visible face — no served scope family is "
+                "granted to this token; attach a family scope or the mcp.* wildcard on "
+                "the API Token page (view/edit) and retry tools/list")
     else:
         out["authed"] = "fail"
         out["status"] = "auth-gap"

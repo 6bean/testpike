@@ -4,7 +4,7 @@ import subprocess
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, MOUNT_BUDGET_MS
+from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, MOUNT_BUDGET_MS, click_after_mount
 from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 from playwright.sync_api import expect
 
@@ -79,7 +79,7 @@ def _open_tree_on_tap_step(page, case_id):
     pass
     page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="detail-script-tree-edit"]').click()
+    click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
     dialog = page.locator('[data-test="step-tree-dialog"]')
     expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test^="step-tree-row-"]').first.click()

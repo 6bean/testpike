@@ -1,7 +1,15 @@
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header, sql_query, MOUNT_BUDGET_MS
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    nav_to,
+    pick_project_in_header,
+    sql_query,
+)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 BATCH_MENU = "执行批次"
@@ -183,7 +191,7 @@ def test_i1_batch_template_save_reuse(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-table"]')).to_contain_text(f"标准模板{uniq[:6]}（复用）")
 
-        page.locator('[data-test="batch-name-link"]', has_text="（复用）").first.click()
+        click_after_mount(page.locator('[data-test="batch-name-link"]', has_text="（复用）").first)  # no-cjk-keep: Chinese UI label is the assertion target
         expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-meta"]')).to_be_visible()

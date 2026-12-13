@@ -19,22 +19,27 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 
+import httpx
 import pytest
 from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
+    launch_provider_stub,
     nav_to,
     purge_project,
     sql_query,
 )
+from conftest import click_after_mount
 from PIL import Image, ImageDraw
 from playwright.sync_api import expect
 
 from test_aichat_session_library import _open_side_library, _set_sys_config_value
+from test_ai_chat_page import CORE_BASE
 from test_vision_ledger_context_entries import _mk_case, _mk_failed_task
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -45,6 +50,106 @@ _TABLE = '[data-test="vision-ledger-table"]'
 _RERUN = '[data-test="vision-ledger-rerun-btn"]'
 
 _RERUN_URL = re.compile(r"/vision/runs/\d+/rerun$")
+
+# ---------------------------------------------------------------------------
+# Face-side vision catalogue fixture.
+# The re-run door resolves its model through the global catalogue only
+# (ProjectLlmRouter.visualRoute takes the first enabled type-3 row, never a
+# project binding), and the slot ships none — so every re-run leg that must
+# reach a model would refuse on the missing-row branch forever. Each such test
+# seeds a throwaway type-3 row bound to a local provider-position stub and
+# reaps exactly that row id in its finally (R93: never a blanket sweep).
+# The row is created through core's internal API so the api_key lands
+# AES-encrypted like production (a raw SQL row decrypt-fails and the router
+# silently falls back to the .env endpoint).
+# ---------------------------------------------------------------------------
+_VISION_STUB_PORT = int(os.environ.get("MOCK_LLM_VISION_STUB_PORT", "18096"))
+_VISION_CFG_TYPE = 3
+
+_USER_IMAGE_ANSWER = json.dumps({
+    "schema": "vision.user-image/v1",
+    "sections": [
+        {"key": "content", "lines": ["A sign-in card: header band, two input boxes, one button."]},
+        {"key": "text", "lines": ["Account sign in", "username", "password",
+                                  "Sign in", "Forgot password"]},
+        {"key": "uncertainties", "lines": ["Small captions may misread at this size."]},
+    ],
+}, ensure_ascii=False)
+
+_FAILURE_SCREENSHOT_ANSWER = json.dumps({
+    "schema": "vision.failure-screenshot/v1",
+    "sections": [
+        {"key": "scene", "lines": ["Sign-in screen captured at the failure moment."]},
+        {"key": "observations", "lines": ["The asserted text is absent; the button reads Sign in."]},
+        {"key": "evidence", "lines": ["Header Account sign in, username and password inputs, button Sign in."]},
+        {"key": "uncertainties", "lines": ["A toast layer may hide part of the footer."]},
+    ],
+}, ensure_ascii=False)
+
+# The locate contract only requires numeric pixel coordinates (VisionOutput
+# Schema.POINT_FIELDS); the answer sits inside the archived candidate bounds.
+_LOCATE_ANSWER = json.dumps({"x": 250, "y": 410, "confidence": 0.92})
+
+# The popup contract requires top-level `rule` (object) + `title` (text).
+_POPUP_ANSWER = json.dumps({
+    "rule": {"detect": {"text": "Update available"},
+             "dismiss": {"action": "app.tap", "target": {"text": "Later"}}},
+    "title": "Update prompt dismissed by the Later button",
+}, ensure_ascii=False)
+
+
+def _seed_visual_row(uniq: str, answer_text: str, pid: int):
+    """Launch the provider-position stub and register the two catalogue rows.
+
+    The dial itself resolves through the chat route chain (project binding
+    wins), while every vision face first gates on an enabled type-3 catalogue
+    row for the model name — so the fixture needs both: a throwaway type-1
+    row bound to the scratch project (keeps the stale global chat stub rows
+    out of the way) and a throwaway type-3 row (opens the face gate). Both
+    rows carry the same stub baseUrl, both are reaped by exact id.
+    """
+    stub = launch_provider_stub(
+        "mock-llm-chatstream.py", _VISION_STUB_PORT,
+        {"MOCK_LLM_HITS": f"/tmp/testpike-vision-rerun-hits-{uniq}.jsonl",
+         "MOCK_LLM_ANSWER_TEXT": answer_text})
+
+    def _create(name, model_type):
+        landed = httpx.post(f"{CORE_BASE}/internal/llm-configs",
+                            headers={"X-Operator-Id": "1"}, timeout=10,
+                            json={"name": name, "provider": "openai",
+                                  "modelName": f"vision-stub-{uniq}",
+                                  "apiKey": "e2e-st...cret",
+                                  "baseUrl": f"http://127.0.0.1:{_VISION_STUB_PORT}/v1",
+                                  "status": 1, "isDefault": 0, "modelType": model_type,
+                                  "description": "vision re-run face throwaway row"}).json()
+        assert landed.get("code") == "0", f"catalogue row creation failed: {landed}"
+        return int(landed["data"]["id"])
+
+    visual_id = _create(f"rerun-vision-stub-{uniq}", _VISION_CFG_TYPE)
+    dial_id = _create(f"rerun-vision-dial-{uniq}", 1)
+    sql_query(f"UPDATE tp_project SET llm_config_id={dial_id} WHERE id={pid}")
+    return stub, (visual_id, dial_id)
+
+
+def _reap_visual_row(stub, cfg_ids, pid=None) -> None:
+    """Delete exactly the rows this fixture registered, then close the stub.
+
+    The core delete gate refuses a row still referenced by a project
+    (llmconfig.crud.delete_in_use), so the scratch project binding is dropped
+    before the row deletes — the project itself is purged afterwards by the
+    test body.
+    """
+    try:
+        if pid is not None:
+            sql_query(f"UPDATE tp_project SET llm_config_id=NULL WHERE id={int(pid)}")
+        for cfg_id in cfg_ids or ():
+            gone = httpx.delete(f"{CORE_BASE}/internal/llm-configs/{cfg_id}",
+                                timeout=10).json()
+            assert gone.get("code") == "0", f"catalogue row reap failed: {gone}"
+    finally:
+        if stub is not None and stub.poll() is None:
+            stub.terminate()
+            stub.wait(timeout=10)
 
 
 def _picture() -> bytes:
@@ -164,6 +269,7 @@ def test_chat_user_image_row_reruns_from_the_archived_picture(page, collectors, 
     """Chat attached picture: re-run on the ledger row reads the archived picture again."""
     pid = None
     target_id = ""
+    stub, cfg_ids = None, None
     _set_sys_config_value("ai.chat.exec-enabled", "true")
     try:
         pid = api_client.post("/projects", json={
@@ -184,6 +290,7 @@ def test_chat_user_image_row_reruns_from_the_archived_picture(page, collectors, 
         run_id = _seed_run("user-image", "chat-turn", target_id, digest)
         _seed_material(run_id, "user-image", "chat-turn", target_id, picture, digest,
                        {"projectId": pid, "chatSessionId": sid, "label": "signin.png"})
+        stub, cfg_ids = _seed_visual_row(uniq, _USER_IMAGE_ANSWER, pid)
 
         _open_side_library(page, pid)
         row = page.locator('[data-test="session-row"]').filter(has_text=f"附图重跑{uniq}").first
@@ -205,6 +312,7 @@ def test_chat_user_image_row_reruns_from_the_archived_picture(page, collectors, 
         expect(page.locator(".el-message").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "chat user image re-run door")
     finally:
+        _reap_visual_row(stub, cfg_ids, pid)
         _set_sys_config_value("ai.chat.exec-enabled", "true")
         if target_id:
             _cleanup([target_id])
@@ -217,6 +325,7 @@ def test_execution_failure_picture_row_reruns_from_the_archived_screenshot(page,
     """Failure screenshot: the failure block's re-read door replays the archived shot."""
     pid = None
     target_id = ""
+    stub, cfg_ids = None, None
     try:
         name = f"重跑_失败截图_{uniq}"
         pid = api_client.post("/projects", json={
@@ -231,6 +340,7 @@ def test_execution_failure_picture_row_reruns_from_the_archived_screenshot(page,
         _seed_material(run_id, "failure-screenshot", "chat-turn", target_id, picture, digest,
                        {"projectId": pid, "executionId": tid,
                         "errorDetail": f"第 2 步断言文本与产品返回不一致_{uniq}"})
+        stub, cfg_ids = _seed_visual_row(uniq, _FAILURE_SCREENSHOT_ANSWER, pid)
 
         inject_token(page)
         nav_to(page, "执行与试运行", "/execution", '[data-test="execution-root"]',
@@ -264,6 +374,7 @@ def test_execution_failure_picture_row_reruns_from_the_archived_screenshot(page,
         expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "execution failure screenshot re-run door")
     finally:
+        _reap_visual_row(stub, cfg_ids, pid)
         if target_id:
             _cleanup([target_id])
         if pid is not None:
@@ -274,6 +385,7 @@ def test_popup_learning_row_reruns_and_lands_a_live_run(page, collectors, api_cl
     """Popup learning: re-run from the archived source frames lands a live run row."""
     pid = None
     target_id = ""
+    stub, cfg_ids = None, None
     try:
         name = f"重跑_弹窗_{uniq}"
         pid = api_client.post("/projects", json={
@@ -288,13 +400,17 @@ def test_popup_learning_row_reruns_and_lands_a_live_run(page, collectors, api_cl
         run_id = _seed_run("popup-learn", "popup-rule", target_id, digest)
         _seed_material(run_id, "popup-learn", "popup-rule", target_id, picture, digest,
                        {"taskId": tid, "projectId": pid})
+        # The learn face refuses before dialing unless both gates are open.
+        _set_sys_config_value("ai.vision.enabled", "1")
+        _set_sys_config_value("ai.appauto.popup-rule-learn", "1")
+        stub, cfg_ids = _seed_visual_row(uniq, _POPUP_ANSWER, pid)
 
         inject_token(page)
         page.goto(f"{BASE_URL}/#/appauto/popup-rules?projectId={pid}",
                   wait_until="domcontentloaded")
         door = page.locator('[data-test="popup-rule-vision-ledger-btn"]')
         expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        door.click()
+        click_after_mount(door)
         expect(_open_drawer(page))
 
         landed = _click_rerun(page, run_id)
@@ -316,6 +432,7 @@ def test_popup_learning_row_reruns_and_lands_a_live_run(page, collectors, api_cl
         ).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "popup learning re-run door")
     finally:
+        _reap_visual_row(stub, cfg_ids, pid)
         if target_id:
             _cleanup([target_id])
         if pid is not None:
@@ -399,6 +516,7 @@ def test_visual_locate_row_reruns_from_the_archived_screenshot(page, collectors,
     """
     pid = None
     target_id = ""
+    stub, cfg_ids = None, None
     try:
         name = f"重跑_定位_{uniq}"
         pid = api_client.post("/projects", json={
@@ -419,6 +537,10 @@ def test_visual_locate_row_reruns_from_the_archived_screenshot(page, collectors,
                                             "bounds": "[120,380][380,440]", "text": "Sign in"}],
                         "step": {"index": 2, "action": "click", "text": "Sign in"},
                         "action": "click", "verb": "click"})
+        # The locate face refuses before dialing unless both gates are open.
+        _set_sys_config_value("ai.vision.enabled", "1")
+        _set_sys_config_value("ai.vision.appauto-locate", "1")
+        stub, cfg_ids = _seed_visual_row(uniq, _LOCATE_ANSWER, pid)
 
         inject_token(page)
         nav_to(page, "执行与试运行", "/execution", '[data-test="execution-root"]',
@@ -463,6 +585,7 @@ def test_visual_locate_row_reruns_from_the_archived_screenshot(page, collectors,
                                                                                    timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "visual locate re-run door")
     finally:
+        _reap_visual_row(stub, cfg_ids, pid)
         if target_id:
             _cleanup([target_id])
         if pid is not None:

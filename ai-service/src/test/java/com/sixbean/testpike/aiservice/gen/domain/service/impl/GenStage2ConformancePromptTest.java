@@ -117,18 +117,18 @@ class GenStage2ConformancePromptTest {
     }
 
     @Test
-    void closedGateInjectsNothingAndNeverOpensReadDoor() {
+    void emptyCardDigestInjectsNothingAndSkipsTheLedgerDoor() {
         stubFlow();
-        when(coreGateway.getSysConfig(PrototypeConformanceBridge.KEY_ENABLED))
-                .thenReturn("0");
+        when(coreGateway.requirementImageDigests(anyLong(), anyInt())).thenReturn(List.of());
 
         GenWiringHarness.assembleWithConformance(coreGateway, chain, router,
                 new PrototypeConformanceBridge(coreGateway)).generate(message());
 
         String stage2 = stage2Prompts.get(0);
         assertFalse(stage2.contains(PrototypeConformanceBridge.SEGMENT_ANCHOR),
-                "gate off = zero injection:\n" + stage2);
-        verify(coreGateway, never()).requirementImageDigests(anyLong(), anyInt());
+                "no linked card = zero injection:\n" + stage2);
+        assertFalse(stage2.contains(PrototypeConformanceBridge.GUIDANCE_ANCHOR),
+                "no linked card never leaks the guidance shape:\n" + stage2);
         verify(coreGateway, never()).getLedgerPromptSummary(anyLong(), any(), anyInt(), anyInt());
     }
 

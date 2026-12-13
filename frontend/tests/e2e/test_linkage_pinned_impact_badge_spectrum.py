@@ -42,6 +42,7 @@ from conftest import (
     sql_query,
 )
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from test_selection_ask_and_palette_ask import _seed_case
 
 pytestmark = [pytest.mark.timeout(900), pytest.mark.xdist_group("an2-badge-spectrum")]
@@ -146,7 +147,7 @@ def test_pinned_impact_badge_lights_reveals_door_and_zeroes_after_accept(
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}")
         rows = page.locator("[data-test='case-table'] .el-table__row")
         expect(rows).to_have_count(1, timeout=15000)
-        rows.first.locator(".el-checkbox").click()
+        click_after_mount(rows.first.locator(".el-checkbox"))
         page.locator("[data-test='case-ask-ai']").click()
         assert_no_errors(collectors, "badge spectrum: case pinned into the dock")
 

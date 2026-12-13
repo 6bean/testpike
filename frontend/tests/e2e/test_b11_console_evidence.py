@@ -16,6 +16,7 @@ from conftest import (
     assert_no_errors,
 )
 from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
+from conftest import click_after_mount
 
 pytestmark = pytest.mark.timeout(600)
 
@@ -141,7 +142,7 @@ def _open_task_detail(page, task_id, executor_id):
             .filter(has_not_text=re.compile("离线|Offline")))
     page.goto(f"{BASE_URL}#/execution", wait_until="domcontentloaded")
     expect(card).to_be_visible()
-    card.locator('[data-test="executor-tasks-btn"]').click()
+    click_after_mount(card.locator('[data-test="executor-tasks-btn"]'))
     expect(page.locator('[data-test="exec-tasks-title"]')).to_be_visible()
     page.get_by_text("已执行", exact=False).first.click()
     row = page.locator('[data-test="exec-tasks-table"] tbody tr', has_text=f"#{task_id}")

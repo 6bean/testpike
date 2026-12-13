@@ -362,7 +362,7 @@ class WebElementDispatchSnapshotTest {
     }
 
     @Test
-    void genericCandidatesStillNeedAllowCandidate_andGateOffDropsPrototypeFold() {
+    void genericCandidatesStillNeedAllowCandidate_retiredKnobKeepsFoldOn() {
         long projectId = createProject();
         // generic candidate (no source=prototype note): legacy read shape, never folds
         createElement(projectId, "草稿按钮", "https://shop.example.com/draft",
@@ -382,10 +382,13 @@ class WebElementDispatchSnapshotTest {
                             + " VALUES ('element.dispatch.prototype-candidates.enabled','0','系统','int',0,"
                             + "'hot gate: fold prototype candidates into the dispatch envelope')"
                             + " ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value");
-            ElementAnchorsClaimBinding off = dispatchSnapshot.assemble(projectId, 1, action).anchors();
-            assertNotNull(off);
-            assertTrue(off.elements().get("原型按钮").isEmpty(),
-                    "gate off = pre-feature dispatch shape (legacy path byte-identical)");
+            // Retirement probe: after the knob is removed the row is inert.
+            // The fold stays on, so exactly one referenced name still carries
+            // rows (the never-verified prototype candidate rides the envelope).
+            ElementAnchorsClaimBinding inert = dispatchSnapshot.assemble(projectId, 1, action).anchors();
+            assertNotNull(inert);
+            assertEquals(1L, inert.elements().values().stream().filter(rows -> !rows.isEmpty()).count(),
+                    "retired knob must not switch the prototype fold off");
         } finally {
             jdbcTemplate.update("DELETE FROM tp_sys_config"
                     + " WHERE config_key = 'element.dispatch.prototype-candidates.enabled'");

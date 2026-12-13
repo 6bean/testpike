@@ -3,7 +3,6 @@ package com.sixbean.testpike.aiservice.aichat.domain.component;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -39,15 +38,6 @@ class GoalAttributionGateTest {
         // shape must not flip the verdict — the frame is line-anchored.
         String answer = "we can keep the 续旧 line of thinking or branch off 开新 into something else."; // no-cjk-keep: negative fixture deliberately mentions the frame tokens without the line shape
         assertEquals(GoalAttributionFrame.FRAME_MISSING, GoalAttributionGate.parse(answer));
-    }
-
-    @Test
-    void gateIsFactoryOnAndClosesOnlyOnExplicitOff() {
-        assertTrue(GoalAttributionGate.enabled(null));
-        assertTrue(GoalAttributionGate.enabled("true"));
-        assertTrue(GoalAttributionGate.enabled("garbage"));
-        assertFalse(GoalAttributionGate.enabled("false"));
-        assertFalse(GoalAttributionGate.enabled("0"));
     }
 
     @Test

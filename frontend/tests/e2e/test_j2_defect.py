@@ -3,11 +3,14 @@ import pytest
 from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
-from conftest import (MOUNT_BUDGET_MS, DEMO_BASE_URL, 
+from conftest import (
     BASE_URL,
+    DEMO_BASE_URL,
     FIXTURE_LOGIN_REQ,
+    MOUNT_BUDGET_MS,
     ai_generate_api,
     assert_no_errors,
+    click_after_mount,
     save_script_params,
     trial_run_api,
     wait_case_status,
@@ -86,7 +89,7 @@ def test_j2_defect_closure_full_flow(logged_in, api_client, collectors, uniq):
     expect(page.locator('[data-test="case-defect-empty"]')).to_be_visible()
     expect(page.locator('[data-test="rerun-hint-card"]')).to_have_count(0)
 
-    page.locator('[data-test="case-defect-link-btn"]').click()
+    click_after_mount(page.locator('[data-test="case-defect-link-btn"]'))
     expect(page.locator('[data-test="defect-link-dialog"]')).to_be_visible()
     print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="defect-link-dialog"]'))
     page.locator('[data-test="defect-key-input"]').fill(defect_key)

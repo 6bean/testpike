@@ -31,6 +31,7 @@ import psycopg2
 import pytest
 from conftest import API_BASE, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, api_login, assert_no_errors, nav_to
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_site_survey_full_journey import _sweep_project_rows
@@ -76,7 +77,7 @@ def _open_ledger_and_drawer(page, project_id):
     page.reload(wait_until="domcontentloaded")
     btn = page.locator("[data-test='ledger-profile-btn']")
     expect(btn).to_be_enabled(timeout=15000)
-    btn.click()
+    click_after_mount(btn)
     expect(page.locator("[data-test='profile-toolbar']")).to_be_visible()
 
 

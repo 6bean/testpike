@@ -49,11 +49,20 @@ public final class VisionRunLedgerStore {
     private static final String FIND_BY_ID_SQL =
             "SELECT " + COLUMNS + " FROM tp_vision_run WHERE id = :id";
 
+    // A document-image ledger asked by its document id answers with every run
+    // the queue drawer promises: the document-level rows plus the per-picture
+    // rows booked as 'asset-<imageId>' for this document's pictures. Without
+    // this branch the picture summaries would be booked but unreachable from
+    // the only document-image entry point.
     private static final String LIST_SQL =
             "SELECT " + COLUMNS + " FROM tp_vision_run"
                     + " WHERE (CAST(:feature AS text) IS NULL OR feature = :feature)"
                     + " AND (CAST(:targetType AS text) IS NULL OR target_type = :targetType)"
-                    + " AND (CAST(:targetId AS text) IS NULL OR target_id = :targetId)"
+                    + " AND (CAST(:targetId AS text) IS NULL OR target_id = :targetId"
+                    + "      OR (target_type = 'document-image' AND target_id LIKE 'asset-%'"
+                    + "          AND EXISTS (SELECT 1 FROM tp_document_image di"
+                    + "                        WHERE di.document_id::text = CAST(:targetId AS text)"
+                    + "                          AND di.id::text = substring(target_id from 7))))"
                     + " ORDER BY id DESC LIMIT :limit";
 
     private static final String LATEST_SAME_INPUT_SQL =

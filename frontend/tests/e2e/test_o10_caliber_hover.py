@@ -2,7 +2,13 @@
 import uuid
 
 import httpx
-from conftest import pick_project_in_header, API_BASE, BASE_URL, assert_no_errors
+from conftest import (
+    API_BASE,
+    BASE_URL,
+    assert_no_errors,
+    click_after_mount,
+    pick_project_in_header,
+)
 from playwright.sync_api import expect
 
 
@@ -44,7 +50,7 @@ def test_o10_caliber_hover_tooltip(logged_in, api_client, collectors):
         pick_project_in_header(page, pname)
         expect(page.locator('[data-test="personal-stats"]')).to_be_visible(timeout=15000)
 
-        page.locator('.el-tabs__item:has-text("AI 质量")').click()
+        click_after_mount(page.locator('.el-tabs__item:has-text("AI 质量")'))  # no-cjk-keep: Chinese UI label is the assertion target
         ai_tab = page.get_by_role("tab", name="AI 质量")
         if "selected" not in (ai_tab.get_attribute("aria-selected") or ""):
             ai_tab.click()

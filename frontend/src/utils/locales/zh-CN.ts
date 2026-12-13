@@ -964,7 +964,7 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
         not_found: '不存在 ID={0} 的 Mock 规则，可能已被删除；请打开「Mock 文档」页按名称在规则列表中确认该行；若已不存在，先点「新建规则（结构化）」创建',
         space_missing: 'Mock 空间 ID={0} 不存在，规则没有可归属的空间；请打开「Mock 空间」页用「新建 Mock 空间」创建（或恢复）该空间，再到「Mock 文档」页配置规则',
         state_without_scenario: '规则填写了场景状态列（进入状态 / 推进状态）但场景名为空——没有状态机这两列永远不会生效；请打开「新建规则（结构化）」/「编辑 Mock 规则」表单，填入绑定本空间状态机的场景名，或清空两个状态列后保存',
-        dedup_blocked: '本空间已存在同路由规则（ID={0}，名称「{1}」），重复保存被拦截；请打开「Mock 文档」页点该行「编辑」调整现有条目——若确实是不同规则，请修改方法 / 路径 / 匹配条件。该检查可关闭：在「系统配置」页把 ai.dedup.enabled 置 0（改动即时生效）',
+        dedup_blocked: '本空间已存在同路由规则（ID={0}，名称「{1}」），重复保存被拦截；请打开「Mock 文档」页点该行「编辑」调整现有条目——若确实是不同规则，请修改方法 / 路径 / 匹配条件。',
       },
       rule: {
         space_key_illegal: '路由标识（spaceKey）「{0}」不符合字符规则——只能使用小写字母、数字、下划线与连字符，且须以字母或数字开头（它会进入 /mocks/ 访问路径）；请打开「新建 Mock 空间」弹窗，把「路由标识（spaceKey）」改成 order-api 之类的值后重新提交',
@@ -1198,7 +1198,7 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
         file_too_large:
           '契约文件超过大小上限 5MB——请拆分契约（只保留本项目相关 paths 段）后重新上传，正确写法：单文件不超过 5MB',
         duplicate_endpoint:
-          '接口 {0} {1} 已由契约《{2}》(id={3}) 定义，重复定义被检出拦截；如需更新请在原契约上传新版本，如确属不同接口请调整方法或路径。该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）',
+          '接口 {0} {1} 已由契约《{2}》(id={3}) 定义，重复定义被检出拦截；如需更新请在原契约上传新版本，如确属不同接口请调整方法或路径。',
         content_unchanged:
           '契约与现有版本内容一致（{0} v{1}），无需重复上传——如需更新契约内容，请在「接口清单」页修改文件后再上传新版本',
         provider_spec_missing:
@@ -1486,6 +1486,12 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
       },
     },
     chat: {
+      run: {
+        deadline: {
+          exceeded:
+            '本次回答超过整轮时长上限（{0} 秒），已停止等待模型并如实收尾——可稍后重新提问，或在「系统设置 > 参数配置」调整 ai.chat.run.total-deadline-seconds（修改即时生效）',
+        },
+      },
       ref: {
         too_many:
           '单条提问最多引用 {0} 个对象，当前 {1} 个——请减少引用后重新发送',
@@ -1855,11 +1861,11 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
         platform_manifest_required: '平台一键升级必须指定发布清单版本（升级权威：波次计划的目标版本、工件齐备、协议区间都以清单钉定为准——没有权威就不知道要升到哪）；请在「新建计划」的「关联发布清单版本」选择要钉定的版本',
         platform_scope_engine_empty: '平台一键升级按发布清单波次推进，不需要选引擎（「引擎 code」应留空；要升引擎请在「新建计划」改选引擎范围）',
         review_identity_missing: '复核确认必须携带复核人身份（登录态透传，禁空复核留痕）——请用已登录账号操作「双人复核」，或先在顶栏「选择项目」确认登录态后重试',
-        review_second_missing: '升级计划 #{0} 申报了生产范围，双人复核开严中：还缺第二人复核确认（发起人不能自审自批——请另一位持升级权限的同事在「升级中心」的「升级计划」页签对本计划点「双人复核」确认后再启动）',
+        review_second_missing: '升级计划 #{0} 申报了生产范围，还缺第二人复核确认（发起人不能自审自批——请另一位持升级权限的同事在「升级中心」的「升级计划」页签对本计划点「双人复核」确认后再启动）',
         review_self_forbidden: '复核人不能是发起人本人（{0} 已发起该计划）——双人复核的意义就是两个不同的人，请换另一位同事登录账号后在「双人复核」入口确认',
         review_state_changed: '升级计划 #{0} 复核状态已变化（现复核人「{1}」，状态「{2}」）——请在「升级中心」的「升级计划」页签刷新列表确认最新复核态后重试',
         review_status_invalid: '升级计划 #{0} 当前状态「{1}」不能复核确认——双人复核只对「预览」态计划开放（启动后改判请在「升级计划」页签点「终止」后重建计划，复核记录不覆写在途计划）',
-        review_window_required: '升级计划 #{0} 申报了生产范围，双人复核开严中（配置项「{1}」=1）：启动前请先申报维护窗口（时间范围，如「2026-10-14 02:00–02:30」——告诉所有人什么时候动、动了影响多大，窗口外不启动）',
+        review_window_required: '升级计划 #{0} 申报了生产范围，启动前请先申报维护窗口（时间范围，如「2026-10-14 02:00–02:30」——告诉所有人什么时候动、动了影响多大，窗口外不启动）',
         rollback_nothing: '当前无可回退部件——台账里没有「现版 ≠ 最后健康版」的平台族行（刚升级成功并落健康回执的节点才会被排入回滚；从未走过升级链的行没有可回退的目标，不冒充）；请在「升级中心」完成升级并落健康回执后再发起回退',
         scope_invalid: '升级范围必须是 engine（引擎升级）、node（节点 agent 升级） 或 platform（平台一键升级）之一（当前：{0}）——请改成上述三个取值之一，在「新建计划」第一步的「升级范围」中选择',
         serialize_failed: '升级计划策略序列化失败：{0}——请重试保存；持续失败请到「升级中心」的「升级计划」页签新建计划并简化策略字段',
@@ -2115,7 +2121,7 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
       },
       style: {
         violations:
-          '脚本未通过团队规范检查：{0}——请在脚本编辑页按上述条目逐步修正后重新保存；如需停用该检查，请在「系统设置」把配置项 script.style-gate.enabled 调为关闭',
+          '脚本未通过团队规范检查：{0}——请在脚本编辑页按上述条目逐步修正后重新保存',
       },
       manual: {
         invalid:
@@ -4215,9 +4221,6 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
       contextHint: '当前上下文：项目 {project} · 页面 {page}',
       projectBoundaryHint: '本会话属于项目 {owner}，当前页在 {current}：继续提问仍走本会话，不会混入 {current} 的资料；换项目请新建对话',
       projectBoundaryNew: '按当前项目 {current} 新建对话（离开 {owner}）',
-      paste: {
-        convertOffTip: '表格转 Markdown 已关闭，本次按原文粘贴。如需恢复：可前往 系统设置 → 配置管理，打开参数 ai.chat.paste-table-convert.enabled',
-      },
       image: {
         attachTip: '插入图片',
         queueHint: '以下图片将随下一条消息一起发送',
@@ -6982,7 +6985,7 @@ projects: '多项目协作',
     dialogRunConfirm: '执行',
     runningWait: '执行中，请稍候…',
     runSuccess: '任务已执行完成：{job}',
-    runNotDue: '任务「{job}」已触发但本轮未开始：{detail}——这不是执行失败，待该任务的执行节奏到期后再点「立即执行」即可开始本轮',
+    runNotDue: '任务「{job}」已触发但本轮未开始：{detail}——这不是执行失败，待该任务的执行节奏到期后请点击「立即执行」即可开始本轮',
     runFailed: '任务执行失败：{job}。可在「调度健康卡」查看该任务说明与锁状态后重新点击「执行」；持续失败请核对定时配置',
     jobsLoadFailed: '任务清单加载失败。请从「调度健康卡」退出后重新进入查看',
   },
@@ -8274,7 +8277,7 @@ projects: '多项目协作',
     extractSourceMissing: '无法定位该条所属的原文分块（文档重新解析后旧定位失效），暂不可回看；可先在「需求提取」页对该文档重新提取，新入库的需求点会带可读的来源块',
     extractChapterOpenTip: '点击查看该条所属的原文块',
     extractAnchorPending: '待补锚',
-    extractAnchorPendingTip: '该条未能归属到原文分块，确认入库时会被跳过、不写入需求点；归属校验开关可在「系统设置」调整 ai.doc.anchor-required.enabled',
+    extractAnchorPendingTip: '该条未能归属到原文分块，确认入库时会被跳过、不写入需求点；可点击「查看原文」核对摘录出处后重新提取',
     extractSourceTitle: '原文分块 · 第 {seq} 段',
     extractSourceTitleWithSubject: '原文分块 · {subject} · 第 {seq} 段',
     extractSourceLoading: '正在读取原文分块…',
@@ -8895,9 +8898,9 @@ projects: '多项目协作',
     toolsWriteTag: '写入',
     toolsEmpty: '当前没有匹配的已登记工具',
     toolsHintAll: '未勾选具体工具时，该令牌可调用权限范围覆盖的全部工具。',
-    toolsHintPinned: '该令牌只能调用已勾选的工具；范围外的调用会被拒绝并提示原因。',
+    toolsHintPinned: '该令牌只能调用已勾选的工具；范围外的调用会被拒绝并提示原因。如需放开范围，请在「工具白名单」清单中增补勾选所需工具。',
     toolsNeedOne: '「仅勾选的工具」需要至少勾选 1 枚工具；如需全部工具，请改选「按权限范围全量」。',
-    toolsCatalogFailed: '工具清单读取失败，请稍后重试。',
+    toolsCatalogFailed: '工具清单读取失败，请稍后重试；持续失败请关闭后重新打开「工具白名单」清单。',
     toolsDetailAll: '全量（按权限范围）',
     toolsDetailPinned: '已勾选 {n} 枚',
     create: '新建 Token',
@@ -8956,7 +8959,7 @@ projects: '多项目协作',
     detailFailed: 'Token 详情加载失败。请在「API Token」页对该行重新点击「查看」；持续失败说明后端未响应，可打开顶部「?」查看该页帮助',
     usageTitle: '用量摘要',
     usageCalls: '调用次数',
-    usageFailures: '失败次数',
+    usageFailures: '失败次数',  // error-guidance-keep: usage stat column label, not an error state
     usageP95: 'P95 时延',
     usageNoSample: '暂无时延样本',
     usageUnavailable: '用量数据暂不可读，请稍后重新打开「查看」',
@@ -8979,10 +8982,6 @@ projects: '多项目协作',
     repairRoundsHint: '超出轮次的失败不再触发修复，防无限消耗 AI 预算',  // error-guidance-keep: field hint text, not a refusal
     repairGateSaved: '已保存 {key} = {value}（即时生效）',
     repairGateSaveFailed: '修复开关保存失败。请到「系统配置」页重新切换该开关后保存',
-    styleGateTitle: 'AI 脚本规范闸',
-    styleGateSub: 'AI 产出脚本入库前过团队规范校验：违规步逐条点名（脆弱定位/硬等待/零断言等六类）',
-    styleGateLabel: '启用脚本规范闸',
-    styleGateHint: '开启后：规范化来源脚本保存被拒并点名整改；AI 生成脚本自动重试纠正，超限如实失败。关闭=存量行为不变',  // error-guidance-keep: field hint text, not a refusal
     aiMockGateTitle: 'AI 仿真开关族',
     aiMockGateSub: '接口仿真（Mock）模块的 AI 能力总闸与逐应用点分开关；总闸与分开关做与运算，任一关则该应用点不生效',
     aiMockMasterLabel: '启用 Mock AI 总闸',
@@ -9107,7 +9106,7 @@ projects: '多项目协作',
     statusOffShort: '关',
     startedToast: '已启用，该模型可继续被路由选用',
     stoppedToast: '已停用，该模型不再用于用例生成与执行；可随时就地启用',
-    toggleFailed: '状态更新失败，模型状态未改变',
+    toggleFailed: '状态更新失败，模型状态未改变；请点击该行「启用/停用」开关重试，持续失败请重新进入「大模型配置」页面确认该行状态',
     moreActions: '更多操作',
     empty: '暂无大模型配置，请新增（或启用默认模型）',
     formModelType: '模型类型',
@@ -10197,7 +10196,7 @@ projects: '多项目协作',
     previewNotConverged: '场景未枚举完整',
     previewResidualLead: '以下要点本轮没有生成对应场景，请人工判断是否需要补充：',
     previewLegacyRowTag: '按整行生成（场景枚举未开启）', // error-guidance-keep: row tag label when enumeration is off
-    previewSwitchOffTip: '场景枚举当前未开启，本次按整行生成；可在「系统设置」打开参数 ai.gen.scenario-expand.enabled 后重新发起预览',
+    previewLegacyFlowTip: '本次预览未返回场景清单（服务组件尚未完成升级），已按整行生成；可稍后重新发起预览',
     autoEnumHintOn: '提交时将自动枚举五型场景（主流程、等价类、反例、边界、状态组合）并默认全选，一个需求点生成多条用例；想先删减请点「场景预览圈选」',
     autoEnumHintOnSingle: '提交时将自动枚举五型场景（主流程、等价类、反例、边界、状态组合）并默认全选，本条需求生成多条用例；想先删减请切换到「批量生成」再用「场景预览圈选」',
     autoEnumHintOff: '自动枚举已关闭：本次按整行提交，一行需求产一条用例；可在「系统设置」打开参数 ai.gen.batch.auto-enumerate.enabled，或点「场景预览圈选」手工圈选',

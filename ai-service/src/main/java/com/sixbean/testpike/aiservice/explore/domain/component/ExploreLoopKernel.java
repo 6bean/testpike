@@ -76,12 +76,6 @@ public class ExploreLoopKernel {
     static final String LOG_FN_WEB = "explore";
     static final String LOG_FN_MOBILE = "explore-appauto";
 
-    /** Web-modality behaviour-directive gate key (factory default on). */
-    public static final String KEY_WEB_DIRECTIVES_ENABLED = "ai.explore.web-directives.enabled";
-
-    /** Mobile-modality behaviour-directive gate key (factory default on). */
-    public static final String KEY_MOBILE_DIRECTIVES_ENABLED = "ai.explore.mobile-directives.enabled";
-
     /** Template family of each modality (tp_prompt_template name/domain pair). */
     public static final String TEMPLATE_NAME_WEB = "explore-web-directives";
     public static final String TEMPLATE_DOMAIN_WEB = "explore-web-loop";
@@ -966,11 +960,12 @@ public class ExploreLoopKernel {
     }
 
     /**
-     * System head for one exploration round through the shared L0 assembly
-     * : governance gate first (closed = zero template reads),
-     * the published row of the modality's family when open, the built-in
-     * contract on any miss, and the kernel invariant appended exactly once —
-     * all single-sourced in BehaviorKernelAssembly.
+     * System head for one exploration round through the shared L0 assembly:
+     * the governance keys were retired with the R87-B batch, so the
+     * published row of the modality's family is always consulted through
+     * the shared always-on door, the built-in contract takes over on any
+     * miss, and the kernel invariant is appended exactly once — all
+     * single-sourced in BehaviorKernelAssembly.
      */
     String behaviorDirectivesHead(boolean mobile) {
         // micro-4b: the exploration prose reaches the run tail and the
@@ -979,15 +974,15 @@ public class ExploreLoopKernel {
         String localeTag = org.springframework.context.i18n.LocaleContextHolder
                 .getLocale().toLanguageTag();
         return mobile
-                ? BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                        KEY_MOBILE_DIRECTIVES_ENABLED, TEMPLATE_NAME_MOBILE,
-                        TEMPLATE_DOMAIN_MOBILE, BUILTIN_MOBILE_CONTRACT,
+                ? BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                        TEMPLATE_NAME_MOBILE, TEMPLATE_DOMAIN_MOBILE,
+                        BUILTIN_MOBILE_CONTRACT,
                         LocaleBundleText.text(Locale.forLanguageTag(localeTag),
                                 "locales.explore-kernel", "directives.degrade.mobile"),
                         localeTag)
-                : BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                        KEY_WEB_DIRECTIVES_ENABLED, TEMPLATE_NAME_WEB,
-                        TEMPLATE_DOMAIN_WEB, BUILTIN_WEB_CONTRACT,
+                : BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                        TEMPLATE_NAME_WEB, TEMPLATE_DOMAIN_WEB,
+                        BUILTIN_WEB_CONTRACT,
                         LocaleBundleText.text(Locale.forLanguageTag(localeTag),
                                 "locales.explore-kernel", "directives.degrade.web"),
                         localeTag);

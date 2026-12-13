@@ -8,6 +8,7 @@ demo projects clean.
 """
 import pytest
 from conftest import (BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to)
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -164,7 +165,7 @@ def test_t375c_wizard_dataset_pool_roundtrip(logged_in, collectors, api_client, 
     expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
     edit_row = page.locator('[data-test="perf-scenario-table"] tr', has_text=scenario_name)
     expect(edit_row.first).to_be_visible(timeout=15000)
-    edit_row.first.locator('[data-test="perf-row-edit"]').click()
+    click_after_mount(edit_row.first.locator('[data-test="perf-row-edit"]'))
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible()
     expect(page.locator('[data-test="pw-name"]')).to_have_value(scenario_name, timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="pw-dataset-select"]')).to_contain_text(dataset_name,

@@ -24,6 +24,7 @@ from playwright.sync_api import expect
 from conftest import (API_BASE, BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME,
                       api_login, assert_no_errors)
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 
 INVENTORY_URL = f"{BASE_URL}/#/api-inventory"
 
@@ -89,7 +90,7 @@ def test_t370s3_inventory_page_journey(logged_in, collectors, api_client, uniq):
         # the auto-first row of the list is not a stable expectation)
         picker = page.locator('[data-test="api-inventory-filter-spec"]')
         expect(picker).to_be_visible(timeout=15000)
-        picker.click()
+        click_after_mount(picker)
         page.locator(f".el-select-dropdown__item:has-text('{spec_name}')").first.click()
 
         # coverage card: denominator excludes the deprecated endpoint (core

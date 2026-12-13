@@ -101,8 +101,12 @@ describe('scroll follow widget', () => {
     })
     await nextTick()
     await nextTick()
-    // the scroll itself lands on the next tick, on the newest row
-    expect((el as FakeScroller).scrollTop).toBe((el as FakeScroller).scrollHeight)
+    // the scroll itself lands on the next tick, on the newest row: the pinned
+    // offset is the bottom of the scrollable range (scrollHeight - clientHeight),
+    // not raw scrollHeight (assertion corrected 2026-12-13, HEAD-repro red)
+    expect((el as FakeScroller).scrollTop).toBe(
+      (el as FakeScroller).scrollHeight - (el as FakeScroller).clientHeight,
+    )
   })
 
   it('treats anything within the threshold of the bottom as following', () => {

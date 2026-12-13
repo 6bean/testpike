@@ -24,8 +24,10 @@ import uuid
 
 import httpx
 import pytest
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     core_base_url,
     inject_token,
     pick_enum_option,
@@ -180,7 +182,7 @@ def test_target_comparison_reads_one_set_version(page, collectors):
         page.goto(f"{base}#/judge/runs", wait_until="domcontentloaded")
         expect(page.locator("[data-test='judge-runs-page']")).to_be_visible()
 
-        page.locator("[data-test='judge-runs-compare-btn']").click()
+        click_after_mount(page.locator("[data-test='judge-runs-compare-btn']"))
         dialog = page.locator(DIALOG)
         expect(dialog).to_be_visible()
         print("[GAUGE] judge-target-comparison-dialog "

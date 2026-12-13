@@ -13,6 +13,7 @@ from conftest import (
     MOUNT_BUDGET_MS,
     ai_generate_api,
     assert_no_errors,
+    click_after_mount,
     ensure_screenshot_mode_every_step,
     first_env_id,
     nav_to,
@@ -147,7 +148,7 @@ def test_f8_trial_run_no_script_hint(logged_in, api_client, collectors, uniq):
     expect(page.locator('[data-test="case-detail-root"]')).to_be_visible()
     expect(page.locator('[data-test="detail-script"]')).to_contain_text("暂无自动化脚本", timeout=15000)
 
-    page.locator('[data-test="detail-trial-run"]').click()
+    click_after_mount(page.locator('[data-test="detail-trial-run"]'))
     expect(page.locator(".el-message").filter(has_text="还没有可执行的脚本")).to_be_visible(timeout=5000)
     reqs = collectors.get("requests", [])
     assert not any("trial-run" in r["url"] for r in reqs), f"无脚本不应发起试运行请求: {reqs}"

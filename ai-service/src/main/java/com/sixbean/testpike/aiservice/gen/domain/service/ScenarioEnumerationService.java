@@ -14,9 +14,8 @@ public interface ScenarioEnumerationService {
     /**
      * Enumerates scenarios for one requirement line through the shared kernel
      * deliberation ring (propose → verify against the contract and the priority
-     * strategy → targeted revise). The K8 switch
-     * {@code ai.gen.scenario-expand.enabled} gates the whole feature: off means
-     * zero model calls and the legacy one-case-per-line shape on the result.
+     * strategy → targeted revise). The enumeration runs unconditionally — the
+     * former master switch was retired, so every call drives the ring.
      *
      * @param requirementText requirement line original text (anchor source)
      * @param priority        requirement priority, GeneratedCase convention 0=P0 1=P1 2=P2

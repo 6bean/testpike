@@ -135,6 +135,65 @@ public final class BehaviorKernelAssembly {
     }
 
     /**
+     * Door for a retired governance key (R87-B batch): the domain no longer
+     * carries a switch row, so the published family row is always consulted —
+     * the "gate closed, template never read" shape left with the key. The
+     * honest-degradation shapes that survive stay unchanged: a missing or
+     * unreadable row lands on the conservative contract, warned under the
+     * domain's own prefix, never an empty head.
+     */
+    public static String assembleHeadAlwaysOn(
+            Supplier<CoreGateway.PromptTemplateBrief> publishedRowRead,
+            String conservativeContract,
+            String degradeLogPrefix) {
+        try {
+            return assembleHead(null, publishedRowRead.get(), conservativeContract);
+        } catch (RuntimeException e) {
+            LOG.warn("{} (not fatal, falling back to the built-in contract): {}", degradeLogPrefix, e.toString());
+            return prefixKernelClause(conservativeContract).strip();
+        }
+    }
+
+    /**
+     * Gateway-reading door for a retired governance key (R87-B family): owns
+     * the published-row lookup so an upgraded leg delegates in one line and
+     * the supplier lambda boilerplate is never re-authored per domain (R40).
+     */
+    public static String assembleHeadAlwaysOn(CoreGateway gateway, String templateName,
+                                              String templateDomain,
+                                              String conservativeContract,
+                                              String degradeLogPrefix) {
+        return assembleHeadAlwaysOn(() -> gateway.promptTemplateLatestByStatus(templateName,
+                        templateDomain, ChatBehaviorDirectives.PUBLISHED_STATUS),
+                conservativeContract, degradeLogPrefix);
+    }
+
+    /**
+     * Locale-carrying variant of the retired-key door : the
+     * published-row head (or its degraded contract) gets exactly one
+     * output-language clause from the single source
+     * {@link ChatBehaviorDirectives#outputLanguageClause}, mirroring the
+     * gateway door above for legs whose prose follows the request locale.
+     */
+    public static String assembleHeadAlwaysOn(CoreGateway gateway, String templateName,
+                                              String templateDomain,
+                                              String conservativeContract,
+                                              String degradeLogPrefix,
+                                              String localeTag) {
+        return assembleHeadAlwaysOn(gateway, templateName, templateDomain,
+                conservativeContract, degradeLogPrefix)
+                + ChatBehaviorDirectives.outputLanguageClause(localeTag);
+    }
+
+    /**
+     * Gate value for a retired governance key: the config row no longer
+     * exists and the factory-on read semantics treat an absent value (null)
+     * as open, so legs whose families still accept a raw gate value pass
+     * this instead of inventing a replacement row.
+     */
+    public static final String RETIRED_GATE_RAW = null;
+
+    /**
      * Read-side wrapper for upgraded domains: owns the CoreGateway read
      * sequence (governance gate → published row of the family while the gate
      * is open) so a newly upgraded domain delegates in a single line instead

@@ -3,7 +3,6 @@ package com.sixbean.testpike.aiservice.locate.domain.service.impl;
 import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputParser;
 import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
@@ -45,13 +44,6 @@ public class VisualLocateServiceImpl implements VisualLocateService {
  
     
     private static final String FUNCTION_NAME = "视觉定位兜底";
-
-    /**
-     * Factory-on governance key for the operator-tuned behaviour-directive
-     * template read (same tri-state semantics as the dialog family: only an
-     * explicit 0/false closes it; a missing row keeps directives on).
-     */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.vision.locate-directives.enabled";
 
     /** Template family of this domain (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "locate-directives";
@@ -190,35 +182,31 @@ public class VisualLocateServiceImpl implements VisualLocateService {
 
     /**
      * Head for this run: the published vision family when one exists, else the
-     * legacy directive route, else the built-in contract. The resolved tier
-     * carries the version the ledger pins, so a stored run names the family
-     * version only when one was really used.
+     * legacy directive route, else the built-in contract. The R87-B governance
+     * row retired, so the directive route always rides (mirrors the other
+     * retired legs). The resolved tier carries the version the ledger pins, so
+     * a stored run names the family version only when one was really used.
      */
     private VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
-        boolean templateRouteOpen = BehaviorKernelAssembly.directivesEnabled(
-                coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED));
         if (promptFamilyReader == null) {
             return new VisionPromptFamilyReader.ResolvedFamily(behaviorDirectivesHead(), null,
-                    templateRouteOpen ? VisionPromptFamilyReader.SOURCE_LEGACY
-                            : VisionPromptFamilyReader.SOURCE_BUILTIN);
+                    VisionPromptFamilyReader.SOURCE_LEGACY);
         }
         return promptFamilyReader.resolve(VisionOutputSchema.Feature.VISUAL_LOCATE,
-                VisualLocatePromptTemplate.SYSTEM,
-                templateRouteOpen ? this::behaviorDirectivesHead : null, templateRouteOpen);
+                VisualLocatePromptTemplate.SYSTEM, this::behaviorDirectivesHead, true);
     }
 
     /**
-     * Behaviour-kernel head for one locate answer (single-sourced gate, read
-     * and degrade sequence in the assembly piece). A failing read degrades to
-     * the built-in contract and never takes the locate answer chain down (the
-     * coordinate contract itself stays enforced by the shared vision parser).
+     * Behaviour-kernel head for one locate answer (R87-B retired-key door:
+     * single-sourced always-on assembly, read and degrade sequence in the
+     * assembly piece). A failing read degrades to the built-in contract and
+     * never takes the locate answer chain down (the coordinate contract
+     * itself stays enforced by the shared vision parser).
      */
     private String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHead(
-                coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED),
-                () -> coreGateway.promptTemplateLatestByStatus(TEMPLATE_NAME,
-                        TEMPLATE_DOMAIN, ChatBehaviorDirectives.PUBLISHED_STATUS),
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway, TEMPLATE_NAME,
+                TEMPLATE_DOMAIN,
                 VisualLocatePromptTemplate.SYSTEM,
-                "A2 行为指令模板读路径不可用，本轮定位回退内置契约");
+                "behaviour directive template read unavailable, visual locate falls back to the built-in contract");
     }
 }

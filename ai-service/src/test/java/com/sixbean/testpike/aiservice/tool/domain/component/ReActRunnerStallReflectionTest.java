@@ -150,16 +150,19 @@ class ReActRunnerStallReflectionTest {
         assertFalse(toolTranscript(outcome).contains("blocked by the system"));
     }
 
-    /** ③ an intervening success clears the streak for that shape. */
+    /** ③ an intervening same-shape success hands the repeat calls to the
+     *  replay guard, so the stall bar never sees them (post-retirement
+     *  reachable shape; the streak-clear ledger itself is pinned at the
+     *  guard level by StallFingerprintGuardTest). */
     @Test
-    void successBetweenFailuresClearsTheStreak() {
+    void successBetweenFailuresRoutesRepeatsToTheReplayGuard() {
         dispatchCount.set(0);
         when(fx.gateway.getProjectFcAssembly(PROJECT_ID, ACTOR_ID))
                 .thenReturn(List.of(item(11, TOOL, 1, false)));
         when(fx.gateway.invokeTool(any(), any(), anyLong(), anyString(), isNull(), any()))
                 .thenAnswer(inv -> {
                     int n = dispatchCount.incrementAndGet();
-                    // Second dispatch succeeds (clears the streak of one).
+                    // Second dispatch succeeds (its shape enters the replay).
                     return n == 2
                             ? new ToolInvokeResultRemote(11L, TOOL, true, "{\"ok\":1}",
                                     null, null, null, 5L)
@@ -171,14 +174,18 @@ class ReActRunnerStallReflectionTest {
         for (int i = 0; i < 5; i++) {
             fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         }
-        fx.script.add(finalAnswer("final answer after clearing the ledger"));
+        fx.script.add(finalAnswer("final answer after the replayed tail"));
 
         ReActOutcome outcome = runner().run(baseRequest("daily active count"), PROJECT_ID,
                 null, ACTOR_ID, TASK_ID, null);
 
-        // fail, success, fail, fail → the 5th same-shape call is barred.
-        assertEquals(4, dispatchCount.get());
-        assertTrue(toolTranscript(outcome).contains("blocked by the system"));
+        // fail, success, then every same-shape ask replays: two dispatches.
+        assertEquals(2, dispatchCount.get(),
+                "replayed repeats must not dispatch once the shape succeeded");
+        assertTrue(toolTranscript(outcome).contains("dedup:"),
+                "replay note reaches the model");
+        assertFalse(toolTranscript(outcome).contains("blocked by the system"),
+                "the stall bar stays closed while the guard answers");
     }
 
     /** ④a the K8 hot bar is honored per run (raised to 3 allows a third try). */

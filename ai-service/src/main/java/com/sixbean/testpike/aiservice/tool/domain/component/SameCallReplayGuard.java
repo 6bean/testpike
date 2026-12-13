@@ -21,14 +21,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * the escalation the model needs. Different argument spellings of the same
  * query still dispatch until they canonicalize to one key (whitespace and
  * JSON member order are neutralized). Pure in-memory per-run state, one
- * instance per ReAct run (identical posture to the stall guard); the switch
- * arrives from K8 {@code ai.tool.fc-dedup.enabled} via {@link FcDedupPolicy}
- * at run start, so a hot update lands on the next run.
+ * instance per ReAct run (identical posture to the stall guard); a fresh
+ * instance is mounted at every run start, no switch consulted.
  */
 public final class SameCallReplayGuard {
-
-    /** K8 switch key (shipped enabled; resolved by the wiring policy). */
-    public static final String KEY_ENABLED = "ai.tool.fc-dedup.enabled";
 
     /** Appended to every replayed payload so the model reads the dedup fact. */
     static final String REPLAY_NOTE = "\n(dedup: this exact call already ran in this turn with "

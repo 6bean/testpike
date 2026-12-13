@@ -26,7 +26,10 @@ import static org.mockito.Mockito.when;
  * same rule under different titles land in one cluster;</li>
  * <li>neighbouring rules on different subjects stay apart at the factory
  * cut — a semantic cluster that merged them would delete a requirement;</li>
- * <li>switching the key off restores the shipped exact-title grouping;</li>
+ * <li>a residual {@code "false"} row on the retired switch cannot resurrect
+ * the weaker exact-title grouping — the semantic face is unconditional;</li>
+ * <li>the retired key leaves the production source face entirely (reader
+ * scan over the module tree, red while any reader survives).</li>
  * <li>the verifier disputes a merged rule that dropped a member's stated
  * content, so the ring can never replace rows with a narrower rule.</li>
  * </ul>
@@ -100,16 +103,48 @@ class DocExtractSemanticDedupeTest {
                 "不同目标系统的两条规则不得被并成一条（合并即丢一条需求点）: " + clusters);
     }
 
+    /** Retirement duty (R87-C): the exact-title fallback face only existed
+     *  while the similarity switch could be parked. A stale "false" row on a
+     *  retired key must not bring that weaker grouping back — the same
+     *  reworded pair still clusters. */
     @Test
-    void switchingTheKeyOffRestoresExactTitleGrouping() throws Exception {
-        when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_MERGE_SIMILARITY_ENABLED))
+    void residualFalseRowStillClustersNearDuplicates() throws Exception {
+        when(coreGateway.getSysConfig("ai.doc.merge-similarity.enabled"))
                 .thenReturn("false");
         List<Map<String, Object>> rows = new ArrayList<>();
         rows.add(row("验证品牌资料编辑页点击取消不保存并返回品牌列表页", RESTATED_RULE));
         rows.add(row("验证主营品牌资料编辑页点击取消不保存并返回品牌列表页", RESTATED_RULE));
 
-        assertTrue(clustersOf(rows).isEmpty(),
-                "关态回到逐字标题全等分组，换标题重述不再成簇");
+        List<List<Map<String, Object>>> clusters = clustersOf(rows);
+        assertEquals(1, clusters.size(),
+                "a residual false row must not resurrect exact-title grouping: "
+                        + clusters);
+        assertEquals(2, clusters.get(0).size());
+    }
+
+    /** Retirement duty (R87-C): the merge-similarity switch left the code
+     *  face entirely — no production source may read or name it any more.
+     *  The scan fails while a reader exists and the walk itself is asserted,
+     *  so a blind probe never answers "clean". */
+    @Test
+    void retiredKeyHasNoProductionReader() throws Exception {
+        java.nio.file.Path root = java.nio.file.Path.of("src", "main", "java");
+        assertTrue(java.nio.file.Files.isDirectory(root),
+                "the reader scan must see the module source tree, not judge blind");
+        List<String> hits = new ArrayList<>();
+        try (var walk = java.nio.file.Files.walk(root)) {
+            walk.filter(p -> p.toString().endsWith(".java")).forEach(p -> {
+                try {
+                    if (java.nio.file.Files.readString(p)
+                            .contains("ai.doc.merge-similarity.enabled")) {
+                        hits.add(p.toString());
+                    }
+                } catch (java.io.IOException readFailure) {
+                    throw new IllegalStateException(readFailure);
+                }
+            });
+        }
+        assertTrue(hits.isEmpty(), "retired key is still named on the code face: " + hits);
     }
 
     @Test

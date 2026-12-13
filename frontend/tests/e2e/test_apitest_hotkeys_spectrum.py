@@ -24,6 +24,7 @@ from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     pick_apitest_collection,
     pick_apitest_request,
@@ -160,7 +161,7 @@ def test_apitest_hotkeys_guard_spectrum(page, collectors, api_client, uniq):
         save_calls = _count(seen, "PUT", f"/apitest/requests/{req_id}")
 
         # ── Act 2: typing gate — a bare letter belongs to the focused field ──
-        url_input.click()
+        click_after_mount(url_input)
         page.keyboard.press("End")
         page.keyboard.type("s")
         expect(url_input).to_have_value("/actuator/healths", timeout=5000)

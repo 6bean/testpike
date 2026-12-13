@@ -13,6 +13,7 @@ from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header cont
 from conftest import (
     BASE_URL,
     assert_no_errors,
+    click_after_mount,
     nav_to,
 )
 
@@ -63,7 +64,7 @@ def test_w1c_assertion_builder_flow(logged_in, collectors, api_client, uniq, w1c
     pick_project_in_header(page, project_name)
     pick_apitest_collection(page, f"集合{uniq}")
 
-    page.locator('[data-test="apitest-new-request-btn"]').click()
+    click_after_mount(page.locator('[data-test="apitest-new-request-btn"]'))
     page.locator('[data-test="apitest-request-name"]').fill(f"查询接口{uniq}")
     page.locator('[data-test="apitest-url-path"]').fill("/users/list")
 

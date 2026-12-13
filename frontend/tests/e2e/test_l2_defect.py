@@ -3,7 +3,18 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to, pick_project_in_header, MOUNT_BUDGET_MS
+from conftest import (
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    add_member,
+    assert_no_errors,
+    attach_monitors,
+    click_after_mount,
+    mk_tester,
+    nav_to,
+    pick_project_in_header,
+)
 
 DEFECT_MENU = "缺陷库"
 
@@ -99,9 +110,13 @@ def test_l2_defect_full_flow(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="defect-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, f"L2缺陷项目{uniq}")
         expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
-        expect(page.locator('[data-test="defect-title-link"]').first).to_contain_text(f"登录后会话丢失{uniq[:6]}")
+        # Scope to tbody: Element Plus renders each column template once more
+        # into a zero-size hidden-columns area, so an unscoped .first would
+        # match that empty orphan anchor instead of the visible row link.
+        expect(page.locator('[data-test="defect-table"] tbody '
+                            '[data-test="defect-title-link"]').first).to_contain_text(f"登录后会话丢失{uniq[:6]}")  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-        page.locator('[data-test="defect-detail-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="defect-detail-btn"]').first)
         expect(page.locator('[data-test="defect-detail-drawer"]')).to_be_visible(timeout=5000)
         expect(page.locator('[data-test="defect-detail-status"]')).to_contain_text("新建")
         expect(page.locator('[data-test="defect-detail-title"]')).to_contain_text(f"登录后会话丢失{uniq[:6]}")
@@ -202,12 +217,14 @@ def test_l2_defect_filter_and_case_summary(page, collectors, api_client, uniq):
         page.locator('[data-test="defect-filter-severity"]').click()
         select_visible_option(page, "P0（致命）").click()
         expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
-        expect(page.locator('[data-test="defect-title-link"]').first).to_contain_text(f"支付金额算错{uniq[:6]}")
+        expect(page.locator('[data-test="defect-table"] tbody '
+                            '[data-test="defect-title-link"]').first).to_contain_text(f"支付金额算错{uniq[:6]}")  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.locator('[data-test="defect-filter-keyword"]').fill(f"金额算错{uniq[:6]}")
         page.locator('[data-test="defect-filter-keyword"]').press("Enter")
         expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
-        expect(page.locator('[data-test="defect-title-link"]').first).to_contain_text(f"支付金额算错{uniq[:6]}")
+        expect(page.locator('[data-test="defect-table"] tbody '
+                            '[data-test="defect-title-link"]').first).to_contain_text(f"支付金额算错{uniq[:6]}")  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.locator('[data-test="defect-filter-keyword"]').fill("")
         page.locator('[data-test="defect-filter-keyword"]').press("Enter")
@@ -218,7 +235,8 @@ def test_l2_defect_filter_and_case_summary(page, collectors, api_client, uniq):
         page.locator('[data-test="defect-filter-status"]').click()
         select_visible_option(page, "新建").click()
         expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
-        expect(page.locator('[data-test="defect-title-link"]').first).to_contain_text(f"登录会话丢失{uniq[:6]}")
+        expect(page.locator('[data-test="defect-table"] tbody '
+                            '[data-test="defect-title-link"]').first).to_contain_text(f"登录会话丢失{uniq[:6]}")  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.goto(f"{BASE_URL}/#/cases/{case_ids[1]}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="builtin-defect-summary"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)

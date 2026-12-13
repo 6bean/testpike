@@ -3,7 +3,6 @@ package com.sixbean.testpike.core.tool.domain.service.impl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.mcp.McpOutboundDesensitizeGate;
-import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import com.sixbean.testpike.common.approval.ApprovalStateMachine;
 import com.sixbean.testpike.common.approval.ApprovalStatus;
 import com.sixbean.testpike.common.exception.BizErrorCode;
@@ -83,7 +82,6 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
     private final McpConsumptionService mcpConsumptionService;
     private final McpHandshakeClient mcpHandshakeClient;
     private final ConfigCacheHolder configCacheHolder;
-    private final SystemConfigReader outboundConfigReader;
     private final AuditLogService auditLogService;
     private final ExecTaskService execTaskService;
     private final ExecutorService executorService;
@@ -120,7 +118,6 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
         this.mcpConsumptionService = mcpConsumptionService;
         this.mcpHandshakeClient = mcpHandshakeClient;
         this.configCacheHolder = configCacheHolder;
-        this.outboundConfigReader = new SystemConfigReader(configCacheHolder);
         this.auditLogService = auditLogService;
         this.execTaskService = execTaskService;
         this.executorService = executorService;
@@ -399,8 +396,7 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
         // external MCP server always runs through the shared outbound gate
         // (single source, fail-closed — a masking failure refuses the call,
         // it never degrades to sending the raw body).
-        McpOutboundDesensitizeGate outboundGate = McpOutboundDesensitizeGate.fromRawValue(
-                outboundConfigReader.getString(McpOutboundDesensitizeGate.ENFORCE_KEY, null));
+        McpOutboundDesensitizeGate outboundGate = new McpOutboundDesensitizeGate();
         try {
             arguments = outboundGate.prepareNode(arguments, objectMapper);
         } catch (RuntimeException e) {
@@ -409,10 +405,9 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
             return new McpBridgeCall(fail(tool, "protocol", null,
                     "出站内容脱敏失败，本次调用已拒绝"), null); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
         }
-        // The body handed to the MCP client is the prepared one either way;
-        // the honest facet comes from the gate that prepared it (single
-        // source — re-reading the config key here is banned).
-        Integer outboundMasked = outboundGate.enforce() ? 1 : 0;
+        // Outbound scrubbing is unconditional now, so the audit facet of a
+        // call that actually left the platform is always masked=1.
+        Integer outboundMasked = 1;
 
         McpToolCallOutcome outcome = mcpHandshakeClient.callTool(endpoint, server.auth(),
                 remoteTool, arguments, Duration.ofMillis(tool.timeoutMs()));

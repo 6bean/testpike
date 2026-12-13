@@ -36,6 +36,7 @@ from conftest import (
     ADMIN_USERNAME,
     BASE_URL,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
     sql_query,
 )
@@ -168,7 +169,7 @@ def test_batch_insight_card_worst_scale_and_ask(page, collectors, api_client, un
         expect(rows).to_have_count(3, timeout=15000)
 
         # Ask-root-cause deep link: composer prefilled, never auto-sent.
-        page.locator('[data-test="batch-insight-ask"]').click()
+        click_after_mount(page.locator('[data-test="batch-insight-ask"]'))
         page.wait_for_url(f"**/#/ai/chat**", timeout=15000)
         expect(page.locator('[data-test="ai-chat-page"]')).to_be_visible(timeout=15000)
         composer = page.locator('[data-test="chat-dock-input"]')

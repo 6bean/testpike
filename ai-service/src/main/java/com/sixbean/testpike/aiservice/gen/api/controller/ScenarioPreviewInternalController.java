@@ -16,9 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
  * posture: thin controller, single-point service). Path guard: the class-level
  * and method-level mappings together spell /internal/gen/scenario-preview,
  * mirrored character by character by RestAiServiceScenarioPreviewClient.
- * <p>When the K8 switch {@code ai.gen.scenario-expand.enabled} is off the
- * service returns the disabled shape (zero model calls) and nothing is
- * persisted upstream — this door never fabricates a scenario list.
+ * <p>The enumeration runs unconditionally since its master switch was
+ * retired; the only disabled-shaped answer comes from an older ai-service
+ * peer during a rolling upgrade, and this door never fabricates a scenario
+ * list.
  */
 @RestController
 @RequestMapping("/internal/gen")

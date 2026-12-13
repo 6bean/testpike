@@ -7,7 +7,7 @@
  * — the classic 60fps frame budget) and exposes it to ChatPanel's scroll
  * accounting so no component copies the key or the default (R40).
  *
- * Reading posture mirrors chatPasteEnhance.loadPasteTableConvertSwitch: the
+ * Reading posture mirrors the chat composer hot-key readers: the
  * permission gates the REMOTE value only — without it (or on any failure)
  * the default keeps the accounting honest either way (fail-soft, R32).
  */

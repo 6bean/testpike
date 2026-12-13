@@ -30,6 +30,7 @@ from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header cont
 from conftest import (
     BASE_URL,
     assert_no_errors,
+    click_after_mount,
     nav_to,
     sql_query,
 )
@@ -98,7 +99,7 @@ def test_t373_compare_diff_and_defect_exit(logged_in, collectors, api_client, un
     pick_project_in_header(page, proj_name)
     pick_apitest_collection(page, f"cmpcoll{uniq}")
 
-    page.locator('[data-test="apitest-runset-history-btn"]').click()
+    click_after_mount(page.locator('[data-test="apitest-runset-history-btn"]'))
     expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=15000)
 

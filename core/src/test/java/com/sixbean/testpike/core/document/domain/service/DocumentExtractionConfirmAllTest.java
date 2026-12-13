@@ -2,14 +2,10 @@ package com.sixbean.testpike.core.document.domain.service;
 
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.CoreApplication;
-import com.sixbean.testpike.core.config.domain.service.ConfigService;
-import com.sixbean.testpike.core.document.domain.service.impl.DocumentExtractionServiceImpl;
-import com.sixbean.testpike.core.support.SysConfigSwitchFixture;
 import com.sixbean.testpike.core.document.api.dto.ConfirmExtractionResult;
 import com.sixbean.testpike.core.document.api.dto.ExtractionItem;
 import com.sixbean.testpike.core.document.api.dto.ExtractionPreview;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,34 +39,14 @@ class DocumentExtractionConfirmAllTest {
 
     @Autowired
     private DocumentExtractionTestRig rig;
-    @Autowired
-    private ConfigService configService;
-
-    /** Same literal as the V466 factory seed - a fixture reset must never
-     *  rewrite the shipped description into a second on-screen variant. */
-    private static final String ANCHOR_SWITCH_DESCRIPTION =
-            "证据锚齐全开关（默认开）。开启时，证据摘录回指不到原文块的需求点不会入库，"
-                    + "拦截条数会在提取过程详情中点名；关闭后所有需求点照常入库。保存即生效，无需重启";
-
-    /** recalibration: these fixtures build anchorless previews
+    /** recalibration: these fixtures build anchored previews
  * and exercise the confirm bookkeeping (full-store enumeration, replay
  * idempotence, door coexistence) - not the anchor policy, which has its
- * own face in DocumentExtractionConfirmAnchorGateTest. The gate is
- * explicitly off here (the posture these fixtures predate) and restored
- * to factory on after each test. */
-    @BeforeEach
-    void anchorGateOffForLegacyFixtures() {
-        SysConfigSwitchFixture.upsert(rig.jdbcTemplate, configService,
-                DocumentExtractionServiceImpl.KEY_ANCHOR_REQUIRED, "false",
-                "系统", "string", ANCHOR_SWITCH_DESCRIPTION);
-    }
-
+ * own face in DocumentExtractionConfirmAnchorGateTest. The evidence-anchor
+ * gate stands unconditional now, so every fixture row carries a chunk id. */
     @AfterEach
     void cleanUpFixtures() {
         rig.cleanDocs();
-        SysConfigSwitchFixture.upsert(rig.jdbcTemplate, configService,
-                DocumentExtractionServiceImpl.KEY_ANCHOR_REQUIRED, "true",
-                "系统", "string", ANCHOR_SWITCH_DESCRIPTION);
     }
 
     /** Preview with {@code count} distinct unconfirmed items, status landed at 4. */
@@ -84,7 +60,7 @@ class DocumentExtractionConfirmAllTest {
         for (int i = 1; i <= count; i++) {
             items.add(new ExtractionItem(0,
                     String.format("全量入库需求点%02d", i),
-                    "验收标准" + i, "章节" + (i % 5 + 1), 0.9, false, null));
+                    "验收标准" + i, "章节" + (i % 5 + 1), 0.9, false, null, null, 4100L + i)); // no-cjk-keep: zh business-content fixture
         }
         rig.extractionService.writeExtractionResult(rig.docId, items, token);
     }

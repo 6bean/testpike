@@ -4,6 +4,7 @@ import uuid
 from playwright.sync_api import expect
 
 from conftest import MOUNT_BUDGET_MS, pick_project_in_header, API_BASE, BASE_URL, assert_no_errors, nav_to
+from conftest import click_after_mount
 
 
 
@@ -117,7 +118,7 @@ def test_q2_red_cell_and_rowhead_direct(logged_in, api_client, collectors):
         _select_project(page, name)
         req_link = page.locator('[data-test="matrix-req-link"]:has-text("需求A-登录直达")').first
         expect(req_link).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        req_link.click()
+        click_after_mount(req_link)
         page.wait_for_url("**/#/requirements**", timeout=15000)
         expect(page.locator('[data-test="req-filter-keyword"]')).to_have_value("需求A-登录直达", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator('[data-test="req-table"] tbody tr').filter(has_text="需求A-登录直达")).to_have_count(1, timeout=15000)

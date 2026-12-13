@@ -163,4 +163,14 @@ class ScriptStyleContractTest {
         assertTrue(violations.stream().allMatch(
                 v -> v.problem() != null && !v.problem().isBlank()));
     }
+
+    @Test
+    void hardRulesSegmentMirrorsEveryEnforcedFamily() {
+        String segment = ScriptStyleContract.hardRulesPromptSegment();
+        assertTrue(segment.contains("description"), "step description rule");
+        assertTrue(segment.contains("chain"), "locator chain rule");
+        assertTrue(segment.contains("nth-child"), "positional selector ban");
+        assertTrue(segment.contains("expect"), "assertion presence rule");
+        assertTrue(segment.contains("中文"), "chinese description rule"); // no-cjk-keep: gate wording assertion
+    }
 }

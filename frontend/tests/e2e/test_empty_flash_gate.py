@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, pick_project_in_header, MOUNT_BUDGET_MS
+from conftest import click_after_mount
 
 DATA_PAGES = [
     "/#/configs", "/#/tools", "/#/knowledge",
@@ -285,7 +286,7 @@ def test_plugin_drawer_ancestor_mask_hides_empty_copy(logged_in, collectors):
         if(performance.now()-t0>6000)clearInterval(id);
       },10);
     }""")
-    opener.click()
+    click_after_mount(opener)
     drawer = page.locator('[data-test="plugin-detail-drawer"]')
     expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.wait_for_function("window.__df.length>0 && window.__df.some(f=>f[0])", timeout=8000)

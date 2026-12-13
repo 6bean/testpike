@@ -16,17 +16,13 @@ import java.util.List;
  * reported as disputes for the shared deliberation ring's checker segment —
  * this class only states which kinds are mandatory, it never runs a second
  * loop .
- * <p>The per-requirement cap and the master switch are hot K8 rows
- * ({@code ai.gen.scenario-expand.enabled} / {@code
- * ai.gen.scenario-max-per-requirement}); an unreadable row degrades to the
- * factory default instead of taking the generation run down. Switch OFF
- * restores the legacy one-line-one-case behaviour entirely — the caller
- * checks it before ever reaching these methods.
+ * <p>The per-requirement cap is a hot K8 row
+ * ({@code ai.gen.scenario-max-per-requirement}); an unreadable row degrades to
+ * the factory default instead of taking the generation run down. The legacy
+ * master switch was retired (R87-C): scenario enumeration is the only
+ * generation posture, a residual row cannot flip it back.
  */
 public final class ScenarioStrategy {
-
-    /** K8 master switch (shipped on; off = legacy one-case-per-line). */
-    public static final String KEY_EXPAND_ENABLED = "ai.gen.scenario-expand.enabled";
 
     /** K8 per-requirement scenario cap, factory 8, adjudicated range 1..20. */
     public static final String KEY_MAX_PER_REQUIREMENT = "ai.gen.scenario-max-per-requirement";

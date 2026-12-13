@@ -1,7 +1,6 @@
 package com.sixbean.testpike.aiservice.aichat.domain.component;
 
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
-import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,8 +29,6 @@ public class AiCtxConfigResolver {
     public static final String KEY_TOOL_BLOCK_MAX_TOKENS = "ai.ctx.tool-block-max-tokens";
     public static final String KEY_SESSION_KEEP_RECENT_TURNS = "ai.ctx.session-keep-recent-turns";
     public static final String KEY_MEMORY_MAX_ITEMS = "ai.ctx.memory-max-items";
-    /** Over-budget self-heal master switch (ships ON). */
-    public static final String KEY_HEAL_ENABLED = "ai.ctx.over-budget-heal.enabled";
     /** Pre-flight fold line: percent of the endpoint prompt limit. */
     public static final String KEY_HEAL_PREFLIGHT_RATIO = "ai.ctx.heal-preflight-ratio";
 
@@ -65,16 +62,6 @@ public class AiCtxConfigResolver {
     public int memoryMaxItems() {
         return resolveInt(KEY_MEMORY_MAX_ITEMS, MEMORY_ITEMS_RANGE,
                 properties.getMemoryMaxItems());
-    }
-
-    /** Dialog over-budget self-heal switch (K8 hot read; raw absent/illegal falls back to the file tier, ships ON). */
-    public boolean healEnabled() {
-        String raw = coreGateway.getSysConfig(KEY_HEAL_ENABLED);
-        if (raw != null && !raw.isBlank() && !SysConfigBooleans.isLegal(raw)) {
-            log.warn("K8 {}={} invalid (allowed true/false or 1/0), falling back to config file {}",
-                    KEY_HEAL_ENABLED, raw, properties.isHealOverBudget());
-        }
-        return SysConfigBooleans.parse(raw, properties.isHealOverBudget());
     }
 
     /** Pre-flight fold line percent (default 95; interval 10~100). */
