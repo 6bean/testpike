@@ -18,6 +18,37 @@ The fastest path is the guided installer: see `INSTALL.md` (English) or
 Java 21, Maven (wrapper included), Node 20+, Python 3.11+, PostgreSQL 15+,
 Redis, and Docker for the executor stack.
 
+## Where to start
+
+New contributors: start with an issue carrying the
+[`good first issue`](https://github.com/6bean/testpike/labels/good%20first%20issue)
+label. Read the issue end to end before writing code; if anything is
+unclear, ask on the issue first.
+
+Three kinds of work suit a first pull request: docs work means fixing
+a typo, clarifying a guide, or adding a missing example; keep the
+change small and check that links and commands still work. i18n work
+means updating UI strings in `frontend/src/utils/locales/`: add or
+correct the key in both `en-US.ts` and `zh-CN.ts` so the two locales
+stay in sync. Test work means adding or extending tests for behavior
+that already exists (or covering a bug fix); a small, focused test in
+the module you touched is a good start.
+
+You do not need the whole reactor to check a change. Run one module:
+
+```sh
+mvn -pl core test
+mvn -pl mock-server test
+```
+
+The `core` suite is large, so give that command time; the other
+module is a quicker check while you learn the layout.
+
+Before you open the pull request, look at [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+a pull request needs a green `CI` workflow to merge. If a job fails,
+read its log first; a failure in your module is yours to fix, and a
+failure that also happens on `main` is worth mentioning on the PR.
+
 ## Ground rules the CI enforces
 
 - **Language**: source comments, commit messages and identifiers are in
