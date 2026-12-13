@@ -1,0 +1,31 @@
+name: Question
+description: Ask how to use a component
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For open-ended questions, try the Discussions tab first:
+        https://github.com/6bean/testpike/discussions
+        Use this form only when the answer is likely to be a docs gap or a defect.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [installer, console, executor, cli]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: git rev-parse HEAD
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      placeholder: What are you trying to do, and what have you tried so far?
+    validations:
+      required: true
