@@ -17,6 +17,24 @@
 Linux、macOS、WSL2 用 `installkit/install.sh`；Windows 用 `installkit/install.ps1`
 （场景同构，底层步骤同一）。
 
+## 预构建镜像（无需构建）
+
+已发布镜像可以让你免去从源码构建，直接启动应用层。在包含
+`docker-compose.yml` 的检出目录中，将镜像仓库前缀设为
+`ghcr.io/6bean/testpike`，并用 `TP_IMAGE_TAG` 选择已发布的版本：
+
+```bash
+TP_IMAGE_PREFIX=ghcr.io/6bean/testpike TP_IMAGE_TAG=<version> docker compose --profile app up -d
+```
+
+`TP_IMAGE_TAG` 是标签键（见 `.env.example`；出厂缺省为 `local`）。
+服务启动后，在 `http://localhost:18080` 打开控制台，并按 §5 登录。
+
+空数据库仍需要装机向导：请运行
+`bash installkit/install.sh --scenario=first`（§2），让架构引导
+（schema bootstrap）在首次登录前完成。预构建路径省去的是本地镜像构建，
+不是这一步引导。
+
 ## 2. 运行装机向导
 
 ### 2.1 一条命令
