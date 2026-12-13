@@ -47,23 +47,17 @@ class PopupLearnDirectivesHeadTest {
 
     @Test
     void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, PopupLearnServiceImpl.KEY_DIRECTIVES_ENABLED,
-                PopupLearnServiceImpl.TEMPLATE_NAME, PopupLearnServiceImpl.TEMPLATE_DOMAIN,
-                service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, PopupLearnServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, PopupLearnServiceImpl.TEMPLATE_NAME,
+                PopupLearnServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, PopupLearnServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, PopupLearnServiceImpl.TEMPLATE_NAME,
+                PopupLearnServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 }

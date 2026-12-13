@@ -165,8 +165,11 @@ def test_compose_app_tier_points_at_in_network_middleware():
         deps = (services[name].get("depends_on") or {}).keys()
         assert "postgres" in deps, "startup order must wait for healthy middleware"
     web_env = services["tp-web"].get("environment") or {}
-    assert "${TP_ADMIN_UPSTREAM:-testpike-admin}" in yaml.safe_dump(web_env)
-    assert "${TP_API_UPSTREAM:-testpike-api}" in yaml.safe_dump(web_env)
+    # The door resolves its backends by compose service alias, not by container
+    # name: names carry TP_CONTAINER_PREFIX, so a second instance on the same
+    # host would otherwise point at the first stack's admin/api.
+    assert "${TP_ADMIN_UPSTREAM:-tp-admin}" in yaml.safe_dump(web_env)
+    assert "${TP_API_UPSTREAM:-tp-api}" in yaml.safe_dump(web_env)
 
 
 def test_compose_app_tier_ports_and_credentials_are_env_keys():

@@ -18,7 +18,10 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
+from conftest import (
+    API_ORIGIN,
+    click_after_mount,
+)  # single-source admin origin (slot-aware, lane-safe
 API = API_ORIGIN
 FILLER_COUNT = 55
 
@@ -73,7 +76,7 @@ def test_defect_case_picker_reaches_case_past_first_page(page, collectors, api_c
         expect(page.locator('[data-test="defect-list-page"]')).to_be_visible(timeout=15000)
         pick_project_in_header(page, project_name)
 
-        page.locator('[data-test="defect-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="defect-create-btn"]'))
         expect(page.locator('[data-test="defect-form-title"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="defect-form-title"]').fill(f"SE3关联用例缺陷{uniq}")
 

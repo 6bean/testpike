@@ -1,8 +1,6 @@
 package com.sixbean.testpike.core.script.domain.component;
 
 import com.sixbean.testpike.common.exception.ServiceException;
-import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
-import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -11,8 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 class ScriptStyleGateTest {
-
-    private static final String KEY = "script.style-gate.enabled";
 
     
     private static final String VIOLATING = """
@@ -33,13 +29,10 @@ class ScriptStyleGateTest {
                {"action":"expect","description":"断言登录成功提示","target":{"text":"欢迎"},"value":"欢迎"}
              ]}""";
 
-    private final ConfigCacheHolder configCacheHolder = new ConfigCacheHolder();
-    private final ScriptStyleGate gate =
-            new ScriptStyleGate(new SystemConfigReader(configCacheHolder));
+    private final ScriptStyleGate gate = new ScriptStyleGate();
 
     @Test
-    void codegen来源开关开_违规保存被拒且逐条点名() {
-        configCacheHolder.put(KEY, "1");
+    void codegen_violation_is_refused_with_named_items() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> gate.check(2, VIOLATING));
         String msg = ex.getMessage();
@@ -50,23 +43,19 @@ class ScriptStyleGateTest {
     }
 
     @Test
-    void 非codegen来源_开关开也零触发() {
-        configCacheHolder.put(KEY, "1");
+    void non_codegen_sources_are_never_audited() {
         assertDoesNotThrow(() -> gate.check(1, VIOLATING));
         assertDoesNotThrow(() -> gate.check(3, VIOLATING));
         assertDoesNotThrow(() -> gate.check(4, VIOLATING));
     }
 
     @Test
-    void 开关缺省或关_codegen违规直通存量零变化() {
-        assertDoesNotThrow(() -> gate.check(2, VIOLATING));
-        configCacheHolder.put(KEY, "0");
-        assertDoesNotThrow(() -> gate.check(2, VIOLATING));
+    void retired_switch_probe_violation_still_refused_without_config() {
+        assertThrows(ServiceException.class, () -> gate.check(2, VIOLATING));
     }
 
     @Test
     void 过闸脚本直通零改动() {
-        configCacheHolder.put(KEY, "1");
         assertDoesNotThrow(() -> gate.check(2, CLEAN));
     }
 }

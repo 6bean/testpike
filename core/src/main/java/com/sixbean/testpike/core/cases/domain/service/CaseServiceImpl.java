@@ -272,12 +272,10 @@ public class CaseServiceImpl implements CaseService {
             DedupVerdict numberVerdict = dedupGate.evaluateCase(input.projectId(), caseNo);
             if (numberVerdict.blocksCreate()) {
                 throw new ServiceException(String.format(
-                        "用例编号 %s 与既有用例冲突（id=%d，编号《%s》），本次创建被检出拦截；请重试新建。"
-                                + "该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）",
+                        "用例编号 %s 与既有用例冲突（id=%d，编号《%s》），本次创建被检出拦截；请重试新建。", // no-cjk-keep: zh refusal wording
                         caseNo, numberVerdict.matched().id(), numberVerdict.matched().title()),
                         BizErrorCode.VALIDATION_ERROR).withMessageKey("case.create.numberConflict", String.format(
-                        "用例编号 %s 与既有用例冲突（id=%d，编号《%s》），本次创建被检出拦截；请重试新建。"
-                                + "该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）",
+                        "用例编号 %s 与既有用例冲突（id=%d，编号《%s》），本次创建被检出拦截；请重试新建。", // no-cjk-keep: zh refusal wording
                         caseNo, numberVerdict.matched().id(), numberVerdict.matched().title()));
             }
             id = Objects.requireNonNull(jdbcTemplate.queryForObject("""

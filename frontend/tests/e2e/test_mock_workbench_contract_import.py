@@ -27,7 +27,14 @@ import re
 import httpx
 from playwright.sync_api import expect
 
-from conftest import (MOUNT_BUDGET_MS, API_BASE, BASE_URL, assert_no_errors, sql_query)
+from conftest import (
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    sql_query,
+)
 
 SPEC = {
     "openapi": "3.0.1",
@@ -91,7 +98,7 @@ def test_workbench_contract_import_wizard(logged_in, collectors, api_client, uni
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Door: workbench entry opens the shared wizard with the space locked.
-        page.locator('[data-test="mock-docs-import-contract"]').click()
+        click_after_mount(page.locator('[data-test="mock-docs-import-contract"]'))
         dialog = page.locator('[data-test="stub-direct-dialog"]')
         expect(dialog).to_be_visible(timeout=8000)
         expect(dialog.locator('[data-test="stub-direct-fixed-space"]')).to_contain_text(

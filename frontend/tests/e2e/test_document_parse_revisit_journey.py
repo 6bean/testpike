@@ -21,6 +21,7 @@ from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, BASE_URL, assert_no_errors, inject_user_token, sql_query
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from run_replay_tail_support import open_replay_tail_window, wait_for_rendered_rows
 from test_document_parse_visibility import _mk_project, _upload_image, _wait_terminal_parse
@@ -78,7 +79,7 @@ def test_parse_detail_revisit_journey(page, collectors, api_client, uniq):
     if door.count() == 0:
         # action overflow branch: reachable through the more-menu, never
         # silently skipped (explicit two-branch rule)
-        row.locator('[data-test="ra-more"]').click()
+        click_after_mount(row.locator('[data-test="ra-more"]'))
     expect(door).to_be_visible(timeout=5000)
     door.click()
 

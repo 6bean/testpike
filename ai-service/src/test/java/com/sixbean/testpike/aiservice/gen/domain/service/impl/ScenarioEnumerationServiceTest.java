@@ -56,9 +56,9 @@ class ScenarioEnumerationServiceTest {
             llmChain, llmRouter, coreGateway, new ScenarioListParser(new ObjectMapper()),
             callLogWriter);
 
-    /** Expansion on, cap 8, kernel rounds 2 — the shipped posture. */
+    /** Cap 8, kernel rounds 2 — the shipped posture (the retired door row is
+     * never read anymore, so it is deliberately absent from this stub). */
     private ScenarioEnumerationServiceTest stubShippedConfig() {
-        when(coreGateway.getSysConfig(ScenarioStrategy.KEY_EXPAND_ENABLED)).thenReturn("1");
         when(coreGateway.getSysConfig(ScenarioStrategy.KEY_MAX_PER_REQUIREMENT)).thenReturn("8");
         when(coreGateway.getSysConfig(
                 com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop.GOVERNANCE_KEY))
@@ -93,17 +93,28 @@ class ScenarioEnumerationServiceTest {
                 + "]}";
     }
 
+    /**
+     * R87-C retirement probe (both directions): a residual off row for the
+     * retired key may still sit in tp_sys_config, yet no reader may consult
+     * it — enumeration runs unconditionally and the off value cannot flip it
+     * back to the legacy one-case-per-line shape.
+     */
     @Test
-    void switchOffSkipsModelCallAndKeepsLegacyShape() {
-        when(coreGateway.getSysConfig(ScenarioStrategy.KEY_EXPAND_ENABLED)).thenReturn("0");
+    void residualRetiredOffRowIsNeverReadAndEnumerationStillRuns() {
+        when(coreGateway.getSysConfig("ai.gen.scenario-expand.enabled")).thenReturn("0");
         when(coreGateway.getSysConfig(ScenarioStrategy.KEY_MAX_PER_REQUIREMENT)).thenReturn("8");
+        when(coreGateway.getSysConfig(
+                com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop.GOVERNANCE_KEY))
+                        .thenReturn("2");
+        stubEndpointAndReplies(completeDraft());
 
         ScenarioEnumerationResult result = service.enumerate(REQUIREMENT, 0, PROJECT_ID,
                 OPERATOR_ID, TASK_ID);
 
-        assertFalse(result.expansionEnabled());
-        assertTrue(result.scenarios().isEmpty());
-        verify(llmChain, never()).chat(any(ChatCompletionRequest.class), anyLong(), any());
+        assertTrue(result.expansionEnabled());
+        assertEquals(4, result.scenarios().size());
+        verify(llmChain, times(1)).chat(any(ChatCompletionRequest.class), anyLong(), any());
+        verify(coreGateway, never()).getSysConfig("ai.gen.scenario-expand.enabled");
     }
 
     @Test
@@ -172,15 +183,6 @@ class ScenarioEnumerationServiceTest {
     }
 
     @Test
-    void switchOffWritesNoCallLogRow() {
-        when(coreGateway.getSysConfig(ScenarioStrategy.KEY_EXPAND_ENABLED)).thenReturn("0");
-
-        service.enumerate(REQUIREMENT, 0, PROJECT_ID, OPERATOR_ID, TASK_ID);
-
-        verify(callLogWriter, never()).insert(any(), any(), any(), any(), any(Integer.class),
-                any(Integer.class), anyLong());
-    }
-    @Test
     void capRowTrimsSelectionPreview() {
         stubShippedConfig();
         when(coreGateway.getSysConfig(ScenarioStrategy.KEY_MAX_PER_REQUIREMENT)).thenReturn("2");
@@ -211,7 +213,6 @@ class ScenarioEnumerationServiceTest {
 
         verify(coreGateway).getSysConfig(
                 com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop.GOVERNANCE_KEY);
-        verify(coreGateway).getSysConfig(ScenarioStrategy.KEY_EXPAND_ENABLED);
         verify(coreGateway).getSysConfig(ScenarioStrategy.KEY_MAX_PER_REQUIREMENT);
     }
 }

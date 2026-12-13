@@ -20,6 +20,7 @@ import time
 
 import pytest
 from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -46,7 +47,7 @@ def test_configs_boot_paints_within_budget_and_header_select_is_windowed(logged_
 
     header_select = page.locator('[data-test="project-ctx-select"]')
     expect(header_select.locator(".el-select__wrapper")).to_be_visible()
-    header_select.locator(".el-select__wrapper").click()
+    click_after_mount(header_select.locator(".el-select__wrapper"))
     # The shell also owns a program-context select whose closed popper keeps
     # hidden option rows in the body — count only the visible popper.
     popper_rows = page.locator("li.el-select-dropdown__item:visible")

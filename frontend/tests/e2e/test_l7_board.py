@@ -1,17 +1,24 @@
 
-import uuid
 
 import httpx
-import pytest
+from conftest import (
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    add_member,
+    assert_no_errors,
+    click_after_mount,
+    mk_tester,
+    pick_project_in_header,
+    sql_query,
+    wait_tasks_settled,
+)
 from playwright.sync_api import expect
-
-from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, mk_tester, add_member, wait_tasks_settled, pick_project_in_header, sql_query
 
 sql = sql_query
 
 
 def inject_token(page):
-    pass
     from conftest import ADMIN_PASSWORD, api_login
     for attempt in (1, 2):
         token = api_login("admin", ADMIN_PASSWORD)
@@ -31,7 +38,6 @@ def inject_token(page):
 
 
 def setup_plan_dataset(api, uniq, with_plan=True):
-    pass
     code = f"L7B{uniq[:6]}"
     r = api.post("/projects", json={"name": f"L7看板项目{uniq}", "code": code})
     assert r.status_code == 200 and r.json().get("code") == "0", f"建项目失败: {r.text[:300]}"
@@ -94,7 +100,6 @@ def cleanup_project(api, pid):
 
 
 def test_l7_board_page(page, collectors, api_client, uniq):
-    pass
     pid, plan_id, _, _ = setup_plan_dataset(api_client, uniq)
     try:
         inject_token(page)
@@ -116,7 +121,7 @@ def test_l7_board_page(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="board-status-tag"]').first).to_contain_text("执行中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator('[data-test="board-rate-text"]').first).to_contain_text("50.0%", timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="board-plan-link"]').first.click()
+        click_after_mount(page.locator('[data-test="board-plan-link"]').first)
         expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-detail-name"]').first).to_contain_text(
             f"看板计划{uniq[:6]}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
@@ -137,7 +142,6 @@ def test_l7_board_page(page, collectors, api_client, uniq):
 
 
 def test_l7_board_dims_and_summary(api_client, uniq):
-    pass
     pid, plan_id, case_ids, _ = setup_plan_dataset(api_client, uniq)
     try:
         r = api_client.get(f"/plans/{plan_id}/progress")
@@ -184,7 +188,6 @@ def test_l7_board_dims_and_summary(api_client, uniq):
 
 
 def test_l7_board_permission(api_client, uniq):
-    pass
     pid_a, plan_id, _, _ = setup_plan_dataset(api_client, uniq)
     pid_b = None
     try:

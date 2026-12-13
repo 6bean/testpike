@@ -10,6 +10,7 @@ import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.LlmToolCall;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
+import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyAsk;
 import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyTool;
 import com.sixbean.testpike.aiservice.tool.domain.component.ReActOutcome;
 import com.sixbean.testpike.aiservice.tool.domain.component.ReActRunner;
@@ -152,5 +153,80 @@ class ChatRunOrchestratorClarifyFrameTest {
         assertTrue(payloadsOfType("delta").stream().noneMatch(p ->
                         p.contains("要给哪个项目生成用例？")),
                 "and never smuggles the question in as degraded text either");
+    }
+
+    /**
+     * The provider echoes tool calls under their wire alias (dots rewritten to
+     * underscores by the request-assembly aliasing), so a real finished
+     * transcript carries {@code chat_clarify}, never the contract name. The
+     * suspension payload ({@code ReActOutcome.ask()}) is the accepted body's
+     * primary source, so the card must journal even when the transcript scan
+     * sees only the alias — the alias-only form is the production shape.
+     */
+    @Test
+    void wireAliasTranscriptJournalsTheClarifyCardFromTheSuspensionPayload() {
+        ReActOutcome aliased = new ReActOutcome(
+                new LlmChatResult("答", "p", "m", 10, 5, 5L, null),
+                List.of(
+                        ChatMessage.assistantWithToolCalls(null, List.of(
+                                new LlmToolCall("c-clarify", "chat_clarify", CLARIFY_BODY))),
+                        ChatMessage.tool("c-clarify", "追问卡已记录（共 2 个选项），本轮到此结束")),
+                1, 1, 0, false, null, new ClarifyAsk(CLARIFY_BODY, 1));
+
+        harness(aliased).run(RUN);
+
+        List<String> types = capturedTypes();
+        assertEquals(1, types.stream().filter("clarify"::equals).count(),
+                "an alias-echoed accepted clarify call must still journal one card: " + types);
+        assertTrue(types.indexOf("clarify") < types.indexOf("done"),
+                "the card rides the ladder before done: " + types);
+        String card = payloadsOfType("clarify").get(0);
+        assertTrue(card.contains("要给哪个项目生成用例？") && card.contains("目标项目"),
+                "the parked body is the card source: " + card);
+    }
+
+    /**
+     * Second alias shape: the loop suspended without a parked body captured
+     * (ask == null) but the transcript still shows the alias call — the scan
+     * itself must resolve {@code chat_clarify} back to the contract name
+     * (single reverse rule), so the card is never lost on this path either.
+     */
+    @Test
+    void aliasTranscriptScanResolvesTheWireNameWithoutTheParkedBody() {
+        ReActOutcome aliasedNoAsk = new ReActOutcome(
+                new LlmChatResult("答", "p", "m", 10, 5, 5L, null),
+                List.of(ChatMessage.assistantWithToolCalls(null, List.of(
+                        new LlmToolCall("c-clarify", "chat_clarify", CLARIFY_BODY)))),
+                1, 1, 0, false, null);
+
+        harness(aliasedNoAsk).run(RUN);
+
+        List<String> types = capturedTypes();
+        assertEquals(1, types.stream().filter("clarify"::equals).count(),
+                "the alias name must match through the reverse alias rule: " + types);
+    }
+
+    /**
+     * Same aliasing applies to the plan card: the transcript echoes
+     * {@code plan_propose}, so the transcript reader must resolve the alias
+     * before the body-acceptance check (otherwise a real multi-step plan
+     * journals no card in production while contract-name tests stay green).
+     */
+    @Test
+    void aliasTranscriptScanJournalsThePlanCard() {
+        String planBody = "{\"steps\":[\"解析需求文档\",\"抽取需求点\",\"生成用例\",\"提交评审\"]}";
+        ReActOutcome aliased = new ReActOutcome(
+                new LlmChatResult("答", "p", "m", 10, 5, 5L, null),
+                List.of(ChatMessage.assistantWithToolCalls(null, List.of(
+                        new LlmToolCall("c-plan", "plan_propose", planBody)))),
+                1, 1, 0, false, null);
+
+        harness(aliased).run(RUN);
+
+        List<String> types = capturedTypes();
+        assertEquals(1, types.stream().filter("plan"::equals).count(),
+                "the alias name must match through the reverse alias rule: " + types);
+        assertTrue(payloadsOfType("plan").get(0).contains("共 4 步"),
+                "the journaled plan card carries all steps: " + payloadsOfType("plan"));
     }
 }

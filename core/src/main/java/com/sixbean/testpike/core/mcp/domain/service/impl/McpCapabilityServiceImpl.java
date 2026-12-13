@@ -161,11 +161,11 @@ public class McpCapabilityServiceImpl implements McpCapabilityService {
                                            Collection<String> grantedScopes) {
         if (page < 1) {
             throw new ServiceException("Capability listing page must be 1 or greater, got " + page
-                    + "; request the first page with page=1");
+                    + "; please request the first page with page=1");
         }
         if (pageSize < 1) {
             throw new ServiceException("Capability listing page size must be 1 or greater, got " + pageSize
-                    + "; set pageSize between 1 and " + MAX_PAGE_SIZE);
+                    + "; set pageSize between 1 and " + MAX_PAGE_SIZE + " (example: 20)");
         }
         int size = Math.min(pageSize, MAX_PAGE_SIZE);
         Set<String> scopes = cleanScopes(grantedScopes);

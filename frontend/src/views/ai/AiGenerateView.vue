@@ -1833,8 +1833,9 @@ async function startScenarioPreview(resume: boolean = false): Promise<'expanded'
         ElMessage.error(t('aiGenerate.previewAllFailed', { n: outcome.failures.length, total: plan.length }))
         return 'aborted'
       }
-      // enumeration switch is off: say so plainly and fall back to whole-row generation
-      ElMessage.info(t('aiGenerate.previewSwitchOffTip'))
+      // the retired door only answers from a pre-upgrade peer: name that plainly
+      // and fall back to whole-row generation
+      ElMessage.info(t('aiGenerate.previewLegacyFlowTip'))
       return 'off'
     }
     previewBatchId.value = batchId

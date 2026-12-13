@@ -2,8 +2,6 @@ package com.sixbean.testpike.core.credential.domain.service.impl;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sixbean.testpike.core.CoreApplication;
-import com.sixbean.testpike.core.config.api.dto.ConfigInput;
-import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.credential.api.dto.CredentialInput;
 import com.sixbean.testpike.core.credential.api.dto.CredentialTestHeaderInput;
 import com.sixbean.testpike.core.credential.api.dto.CredentialTestInput;
@@ -36,7 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>Everything is real: vault encryption plus the reveal audit, a loopback
  * JDK server standing in for the system-under-test (it records the true
  * Authorization / Cookie wire values and serves a login-shell page fixture),
- * and the hot knob for the login-shell fingerprint. Four grades are asserted:
+ * and the always-on login-shell fingerprint scan (its R87-C hot knob was
+ * retired, so a stale config row must have zero influence). Four grades:
  * VERIFIED (injected, 2xx, not a shell), UNVERIFIED (zero references - the
  * address merely answered), EXPIRED (401/403), UNKNOWN (200 login shell,
  * which must NOT be over-ruled as expired). The header reference area counts
@@ -56,7 +55,6 @@ class CredentialTestEvidenceL2Test {
 
     @Autowired CredentialTestService testService;
     @Autowired CredentialService credentialService;
-    @Autowired ConfigService configService;
     @Autowired JdbcTemplate jdbc;
 
     @BeforeAll
@@ -172,30 +170,31 @@ class CredentialTestEvidenceL2Test {
         assertTrue(outcome.note().contains("登录页"));
     }
 
-    /** Knob off: the fingerprint stops degrading 2xx answers (honest fallback). */
+    /**
+     * R87-C retirement probe: the factory seed no longer ships the key, and a
+     * leftover "0" row from an upgraded deployment has zero influence -- the
+     * 200 login-shell answer still degrades to UNKNOWN because the service
+     * performs no config read for the fingerprint any more.
+     */
     @Test
-    void fingerprintKnobOffRestoresPlainTwoHundredVerdict() {
-        Long knobId = jdbc.queryForObject(
-                "SELECT id FROM tp_sys_config WHERE config_key = ?", Long.class, FINGERPRINT_KNOB);
-        String group = jdbc.queryForObject(
-                "SELECT group_name FROM tp_sys_config WHERE id = ?", String.class, knobId);
-        String type = jdbc.queryForObject(
-                "SELECT value_type FROM tp_sys_config WHERE id = ?", String.class, knobId);
-        String desc = jdbc.queryForObject(
-                "SELECT description FROM tp_sys_config WHERE id = ?", String.class, knobId);
-        long id = newCredential("knoboff");
+    void retiredFingerprintKeyHasZeroReadsAndShellStillDegrades() {
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tp_sys_config WHERE config_key = ?",
+                Integer.class, FINGERPRINT_KNOB).intValue());
+        long id = newCredential("retired");
         String credKey = jdbc.queryForObject("SELECT cred_key FROM tp_credential WHERE id = ?",
                 String.class, id);
         CredentialTestInput input = withHeader(id, base + "/shell", "GET", "",
                 "Authorization", "Bearer {{CRED:" + credKey + "}}");
+        jdbc.update("INSERT INTO tp_sys_config (config_key, config_value, group_name,"
+                        + " value_type, encrypt_flag, description)"
+                        + " VALUES (?, '0', 'Credential probe', 'string', 0,"
+                        + " 'leftover row fixture from an upgraded deployment')",
+                FINGERPRINT_KNOB);
         try {
-            configService.update(1L, knobId, new ConfigInput(FINGERPRINT_KNOB, "0",
-                    group, type, 0, desc));
-            assertEquals("VERIFIED", testService.test(id, input).grade());
-        } finally {
-            configService.update(1L, knobId, new ConfigInput(FINGERPRINT_KNOB, "1",
-                    group, type, 0, desc));
             assertEquals("UNKNOWN", testService.test(id, input).grade());
+        } finally {
+            jdbc.update("DELETE FROM tp_sys_config WHERE config_key = ?", FINGERPRINT_KNOB);
         }
     }
 

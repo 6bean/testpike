@@ -19,8 +19,8 @@ from test_immediate_test_tails import _open_exchange_detail
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+API = API_BASE
 
 
 def sql(q):
@@ -67,7 +67,7 @@ def test_appauto_credential_vault_page(page, collectors):
     api = httpx.Client(base_url=API, timeout=30, headers=h)
     pid = None
     try:
-        pid = api.post("/api/v1/projects",
+        pid = api.post("/projects",
                        json={"name": proj_name, "code": f"CVE{suffix}"}).json()["data"]
 
         open_journey_leaf(page, "menu-credential-vault", "dataAssets")
@@ -173,7 +173,7 @@ def test_appauto_credential_vault_page(page, collectors):
         assert_no_errors(collectors, "appauto credential vault page")
     finally:
         if pid:
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql(f"SELECT count(*) FROM tp_credential WHERE project_id={pid}") == "0"
         api.close()
@@ -203,7 +203,7 @@ def test_appauto_credential_test_door_grade_comparison(page, collectors):
     api = httpx.Client(base_url=API, timeout=30, headers=h)
     pid = None
     try:
-        pid = api.post("/api/v1/projects",
+        pid = api.post("/projects",
                        json={"name": f"凭据对照谱{suffix}", "code": f"CMP{suffix}"}).json()["data"]
         open_journey_leaf(page, "menu-credential-vault", "dataAssets")
         _pick_project(page, pid)
@@ -289,7 +289,7 @@ def test_appauto_credential_test_door_grade_comparison(page, collectors):
         assert_no_errors(collectors, "credential test door grade comparison")
     finally:
         if pid:
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql(f"SELECT count(*) FROM tp_credential WHERE project_id={pid}") == "0"
         api.close()

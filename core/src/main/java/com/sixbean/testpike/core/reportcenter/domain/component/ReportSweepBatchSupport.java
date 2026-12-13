@@ -137,7 +137,9 @@ public class ReportSweepBatchSupport {
         try {
             return objectMapper.writeValueAsString(root);
         } catch (Exception e) {
-            throw new ServiceException("report payload serialization failed", BizErrorCode.INTERNAL_ERROR, e)
+            throw new ServiceException("report payload serialization failed: retry the"
+                    + " snapshot sweep from the report center page after fixing the payload",
+                    BizErrorCode.INTERNAL_ERROR, e)
                     .withMessageKey("report.snapshot.payload_serialize_failed");
         }
     }
@@ -161,8 +163,9 @@ public class ReportSweepBatchSupport {
                 try {
                     doc.set("payload", objectMapper.readTree(entry.getValue()));
                 } catch (Exception e) {
-                    throw new ServiceException("report payload serialization failed",
-                            BizErrorCode.INTERNAL_ERROR, e)
+                    throw new ServiceException("report payload serialization failed: retry"
+                            + " the snapshot sweep from the report center page after fixing"
+                            + " the payload", BizErrorCode.INTERNAL_ERROR, e)
                             .withMessageKey("report.snapshot.payload_serialize_failed");
                 }
             }

@@ -25,9 +25,12 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (MOUNT_BUDGET_MS,   # noqa: F401 - shared chain helpers
+from conftest import (
+    MOUNT_BUDGET_MS,
+    # noqa: F401 - shared chain helpers
     BASE_URL,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     pick_apitest_collection,
     pick_apitest_request,
@@ -138,7 +141,7 @@ def test_apitest_closure_run_journey(page, collectors, api_client, uniq):
         assert page.locator('[data-test="apitest-run-closure-blocked"]').count() == 0, \
             "a clean closure must not paint the blocked hint"
 
-        closure_btn.click()
+        click_after_mount(closure_btn)
 
         # -- Drawer opens focused on the new ledger
         drawer = page.locator('[data-test="apitest-runset-drawer"]')

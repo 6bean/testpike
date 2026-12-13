@@ -39,7 +39,10 @@ class McpDomainToolFamilyRegistryTest {
             "db/migration/V872__mcp_capability_knowledge_search.sql",
             "db/migration/V873__mcp_capability_case_asset_tool_family.sql",
             "db/migration/V874__mcp_capability_execution_report_tool_family.sql",
-            "db/migration/V878__mcp_capability_apitest_perf_tool_family.sql");
+            "db/migration/V878__mcp_capability_apitest_perf_tool_family.sql",
+            "db/migration/V882__mcp_capability_appauto_mock_datafactory_tool_family.sql",
+            "db/migration/V883__mcp_capability_ai_judge_market_tool_family.sql",
+            "db/migration/V884__mcp_capability_project_cluster_schedule_system_tool_family.sql");
 
     /** Surefire runs inside the module directory, so repository paths resolve from the root found by ascending. */
     private static final Path REPOSITORY_ROOT = locateRepositoryRoot();
@@ -51,7 +54,10 @@ class McpDomainToolFamilyRegistryTest {
             "V872__mcp_capability_knowledge_search.sql", 1,
             "V873__mcp_capability_case_asset_tool_family.sql", 19,
             "V874__mcp_capability_execution_report_tool_family.sql", 15,
-            "V878__mcp_capability_apitest_perf_tool_family.sql", 18);
+            "V878__mcp_capability_apitest_perf_tool_family.sql", 18,
+            "V882__mcp_capability_appauto_mock_datafactory_tool_family.sql", 18,
+            "V883__mcp_capability_ai_judge_market_tool_family.sql", 18,
+            "V884__mcp_capability_project_cluster_schedule_system_tool_family.sql", 24);
 
     private static final Pattern TOOL_ROW = Pattern.compile(
             "\\(NULL, '([a-z][a-z0-9_.]*)', 2, 'mcp-capability',\\s*"

@@ -2,7 +2,6 @@ package com.sixbean.testpike.aiservice.gen.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.gen.domain.component.ConfidenceMeasurer;
 import com.sixbean.testpike.aiservice.gen.domain.component.FidelityGate;
-import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
@@ -30,10 +29,10 @@ import static org.mockito.Mockito.when;
  * Measured-confidence wiring suite : after the stage1 ring
  * converges, the persisted confidence is replaced by the measured composite —
  * fidelity ratio from the gate run, acceptance-criteria coverage ratio
- * from the shared CoverageChecker, source coverage from EvidenceAnchorGate —
- * through the hot switch {@code ai.gen.confidence-signals.enabled} (factory
- * on). Off keeps the stored value byte-for-byte the model self-report.
- * Measured level 3 under the on switch auto-limits the depth: the stage2
+ * from the shared CoverageChecker, source coverage from EvidenceAnchorGate.
+ * The R87-A gate row is retired: the composite applies whenever a measurer is
+ * wired; an absent measurer keeps the self-report untouched.
+ * Measured level 3 under the now-unconditional composite auto-limits the depth: the stage2
  * script pass is skipped with a WARN and the notification body says honestly
  * that no script was produced (regeneration path untouched).
  * <p>L2 stance: mock CoreGateway/LlmFallbackChain (infrastructure only);
@@ -47,7 +46,6 @@ class AiGenServiceImplMeasuredConfidenceWiringTest {
     private static final long REQUIREMENT_ID = 7L;
     private static final long NEW_CASE_ID = 54131L;
 
-    private static final String SIGNALS_KEY = "ai.gen.confidence-signals.enabled";
     /** Anchor marker of the auto depth-limit notice. */
     private static final String DEPTH_LIMIT_MARK = "Low-confidence auto depth-limit";
 
@@ -101,19 +99,13 @@ class AiGenServiceImplMeasuredConfidenceWiringTest {
                 REQUIREMENT_TEXT, REQUIREMENT_ID, null);
     }
 
-    /** Baseline rows: structured gate off (legacy shape), signals key absent = on. */
+    /** Baseline rows: signals key absent = on (the structured door row is retired). */
     private static Map<String, String> baseRows() {
-        Map<String, String> rows = new HashMap<>();
-        rows.put(GenStructuredOutput.GATE_KEY, "0");
-        rows.put(DeliberationLoop.GOVERNANCE_KEY, null);
-        return rows;
+        return GenWiringHarness.baseRows();
     }
 
-    @SuppressWarnings("unchecked")
     private int persistedConfidence() {
-        ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(coreGateway).createCase(eq(OPERATOR_ID), captor.capture());
-        return (int) captor.getValue().get("confidence");
+        return GenWiringHarness.persistedConfidence(coreGateway, OPERATOR_ID);
     }
 
     private String notificationBody() {
@@ -161,17 +153,18 @@ class AiGenServiceImplMeasuredConfidenceWiringTest {
     }
 
     @Test
-    void switchOffKeepsSelfReportAndLeavesFlowUntouched() {
+    void measurerAbsentKeepsSelfReportAndLeavesFlowUntouched() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false");
         stubRouting(rows);
         stubStage1Drafts(STAGE1_TAMPERED_UNCOVERED);
+        AiGenServiceImpl offline = GenWiringHarness.assemble(
+                coreGateway, llmChain, llmRouter, new FidelityGate(), null);
         try (LogbackSink sink = LogbackSink.attach(AiGenServiceImpl.class)) {
-            service.generate(message());
+            offline.generate(message());
             assertEquals(1, persistedConfidence(),
-                    "off: the stored value stays the model self-report");
+                    "without the measurer the stored value stays the model self-report");
             assertEquals(0, sink.warnsContaining(DEPTH_LIMIT_MARK).size(),
-                    "off never limits the depth: " + sink.warns());
+                    "an absent measurer never limits the depth: " + sink.warns());
             assertTrue(notificationBody().contains("已生成用例并生成脚本"),
                     "off keeps the legacy completion notice: " + notificationBody());
         }

@@ -21,6 +21,7 @@ from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, BASE_URL, assert_no_errors, inject_user_token, sql_query
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from test_document_parse_visibility import _mk_project, _upload_image, _wait_terminal_parse
 
 _BOOKED_ROUTES = ("vision-transcribe", "ocr-transcribe", "raster-pdf")
@@ -136,7 +137,7 @@ def test_transcribe_provenance_preview_journey(page, collectors, api_client, uni
     if door.count() == 0:
         # action overflow branch: reachable through the more-menu, never
         # silently skipped (explicit two-branch rule)
-        row.locator('[data-test="ra-more"]').click()
+        click_after_mount(row.locator('[data-test="ra-more"]'))
     expect(door).to_be_visible(timeout=5000)
     door.click()
 
@@ -146,9 +147,35 @@ def test_transcribe_provenance_preview_journey(page, collectors, api_client, uni
     expect(badge).to_be_visible(timeout=15000)
     assert "转录" in badge.inner_text(), \
         f"机器转录标文案不含来源词，回显失真: {badge.inner_text()!r}"
-    # on-screen anchor closure: no pending-anchor chip, and at least one row
-    # offers the jump-back-to-source door (chunkId present)
-    expect(dialog.locator('[data-test="extract-anchor-pending"]')).to_have_count(0)
+    # on-screen anchor closure: no pending-anchor chip inside data rows, and
+    # at least one row offers the jump-back-to-source door (chunkId present).
+    # r1867 triage reclassified the persistent match as a UI ghost node (the
+    # hidden column-registration pass of el-table renders cell templates with
+    # an empty row object outside tbody), not a data-source residual. Scope the
+    # hard assertion to tbody rows (r1857 precedent) and capture outerHTML,
+    # ancestor chain and geometry for every match so the evidence closes here.
+    ghost_probe = page.evaluate(
+        """() => Array.from(document.querySelectorAll('[data-test="extract-anchor-pending"]')).map((n) => {
+            const chain = [];
+            let p = n;
+            while (p && p.tagName !== 'BODY' && chain.length < 12) {
+                const cls = typeof p.className === 'string' ? p.className.trim().split(/\\s+/).slice(0, 2).join('.') : '';
+                chain.push(p.tagName.toLowerCase() + (cls ? '.' + cls : ''));
+                p = p.parentElement;
+            }
+            const r = n.getBoundingClientRect();
+            const cs = getComputedStyle(n);
+            return {
+                outer: n.outerHTML.slice(0, 160),
+                chain: chain.join(' < '),
+                w: Math.round(r.width), h: Math.round(r.height),
+                display: cs.display, visibility: cs.visibility,
+                inTbody: !!n.closest('tbody'),
+            };
+        })"""
+    )
+    print(f"GHOST_PROBE_PENDING {ghost_probe}", flush=True)
+    expect(dialog.locator('tbody [data-test="extract-anchor-pending"]')).to_have_count(0)
     expect(dialog.locator('[data-test="extract-source-btn"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     dialog.locator('[data-test="extract-close-btn"]').click()

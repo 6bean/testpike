@@ -11,6 +11,7 @@ from conftest import (MOUNT_BUDGET_MS,
     row_cmd,
     sql_query,
 )
+from conftest import fill_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -71,7 +72,7 @@ def test_skill_recycle_restore_chain(logged_in, collectors, api_client, uniq):
 
         page.goto(f"{BASE_URL}/#/skills", wait_until="domcontentloaded")
         expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.fill('[data-test="skill-keyword"]', name)
+        fill_after_mount(page.locator('[data-test="skill-keyword"]'), name)
         page.click('[data-test="skill-search"]')
         gone = page.locator('[data-test="skill-table"] tbody tr').filter(has_text=name)
         expect(gone).to_have_count(0, timeout=8000)

@@ -142,4 +142,29 @@ class ChatRunOrchestratorSuggestGateTest {
         verify(runner, org.mockito.Mockito.never())
                 .allowedCapabilities(anyLong(), any());
     }
+
+    /**
+     * Production transcripts echo the wire alias (dots rewritten to
+     * underscores at request assembly), so the chip reader must resolve
+     * {@code chat_suggest} back to the contract name — otherwise the whole
+     * suggestion channel is invisible on real runs while contract-name tests
+     * stay green.
+     */
+    @Test
+    void wireAliasTranscriptStillRidesTheDoneFrameChips() {
+        when(runner.allowedCapabilities(3L, 7L))
+                .thenReturn(Set.of("case.write", "aggregate.query"));
+        ReActOutcome aliased = new ReActOutcome(
+                new LlmChatResult("答", "p", "m", 10, 5, 5L, null),
+                List.of(ChatMessage.assistantWithToolCalls(null, List.of(
+                        new LlmToolCall("c-suggest", "chat_suggest", SUGGEST_BODY)))),
+                1, 1, 0, false, null);
+
+        harness(aliased).run(RUN);
+
+        String done = donePayload();
+        assertTrue(done.contains("\"suggest\":["), "alias-echoed chips still ride done: " + done);
+        assertTrue(done.contains("把缺覆盖的需求点补一批用例"), "in-scope text is delivered: " + done);
+        assertFalse(done.contains("project.delete"), "out-of-scope entry dropped: " + done);
+    }
 }

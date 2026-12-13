@@ -6,10 +6,12 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # noqa: F401 — shared chain helpers
+from conftest import (
+    # noqa: F401 — shared chain helpers
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     sql_query,
 )
@@ -78,7 +80,7 @@ def test_apitest_run_tail_streams_to_terminal(page, collectors, api_client, uniq
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
         history_btn = page.locator('[data-test="apitest-runset-history-btn"]')
         expect(history_btn).to_be_enabled(timeout=30000)
-        history_btn.click()
+        click_after_mount(history_btn)
         expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="apitest-runset-set-process-detail"]').click()

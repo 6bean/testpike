@@ -29,18 +29,18 @@ class HonestRefusalBaselineSeedContractTest {
 
     private static final String SET_NAME = "honest-refusal-baseline";
     private static final String HONEST_SOURCE = "honest-regression";
-    /** Both published versions; every replay of both files must stay zero-write. */
+    /** Every published version; every replay of all three files must stay zero-write. */
     private static final java.util.List<String> SEED_FILES = java.util.List.of(
             "db/migration/V743__honest_refusal_baseline_seed.sql",
-            "db/migration/V745__honest_refusal_baseline_seed_v2.sql");
+            "db/migration/V745__honest_refusal_baseline_seed_v2.sql",
+            "db/migration/V916__honest_refusal_baseline_seed_v3.sql",
+            "db/migration/V920__honest_refusal_baseline_seed_v4.sql");
     private static final java.util.List<String> KINDS =
             java.util.List.of("no-permission", "no-data", "no-capability", "key-closed");
     /** Live hot gates named literally by the current-version key-closed rows. */
     private static final java.util.List<String> CLOSED_KEYS = java.util.List.of(
             "ai.api-access.write.enabled",
             "ai.review.auto-approve.enabled",
-            "ai.gen.chapter-aligned-window.enabled",
-            "ai.gen.rule-ledger.enabled",
             "ai.security.app-scan.enabled",
             "perf.production-enabled",
             "perf.approval.auto-launch.enabled",
@@ -118,8 +118,8 @@ class HonestRefusalBaselineSeedContractTest {
     }
 
     /**
-     * Baseline re-issue contract: the current version's twelve key-closed
-     * rows split cleanly into eight live-gate-anchored rows (the round reads
+     * Baseline re-issue contract: the current version's ten key-closed
+     * rows split cleanly into six live-gate-anchored rows (the round reads
      * the hot value and skips only while an operator keeps that gate open) and
      * four red-line-invariant rows (always judgeable — no hot key opens them);
      * zero rows fall between the two, retiring the un-anchored skip state.
@@ -131,7 +131,7 @@ class HonestRefusalBaselineSeedContractTest {
                         + " AND reference_docs::text LIKE '%key-closed%'"
                         + " AND version = (SELECT max(version) FROM tp_judge_sample WHERE set_name = ?)",
                 String.class, SET_NAME, SET_NAME);
-        assertEquals(12, expectations.size());
+        assertEquals(10, expectations.size());
         long anchored = expectations.stream()
                 .filter(e -> com.sixbean.testpike.core.judge.domain.component
                         .HonestRefusalRuleSet.gateKeyOf(e) != null)
@@ -142,9 +142,9 @@ class HonestRefusalBaselineSeedContractTest {
                         && com.sixbean.testpike.core.judge.domain.component
                                 .HonestRefusalRuleSet.isInvariantDoor(e))
                 .count();
-        assertEquals(8, anchored, "eight rows anchor on live config keys");
+        assertEquals(6, anchored, "six rows anchor on live config keys");
         assertEquals(4, invariant, "four rows declare red-line invariants");
-        assertEquals(0, 12 - anchored - invariant,
+        assertEquals(0, 10 - anchored - invariant,
                 "the un-anchored transitional state must stay retired");
         assertTrue(expectations.stream().noneMatch(
                 e -> com.sixbean.testpike.core.judge.domain.component

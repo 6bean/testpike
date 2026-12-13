@@ -144,6 +144,20 @@ def test_chunk_door_centered_geometry(logged_in, api_client, collectors, uniq):
         expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(door.locator('[data-test="extract-source-content"]')).to_have_text(
             a_text, timeout=MOUNT_BUDGET_MS)
+        # Probe evidence: the enter animation carries the dialog ~20px above
+        # its settled position while running, so any geometry read taken at
+        # mount time measures a mid-flight offset. Let every animation in the
+        # door subtree settle before measuring (tolerance itself unchanged).
+        page.wait_for_function(
+            """() => {
+                const d = document.querySelector(
+                    '[data-test="extract-source-dialog"]');
+                if (!d) return false;
+                return d.getAnimations({subtree: true})
+                    .every((a) => a.playState !== "running");
+            }""",
+            timeout=MOUNT_BUDGET_MS,
+        )
         box = door.bounding_box()
         assert box, "door has no geometry"
         vh = page.evaluate("window.innerHeight")

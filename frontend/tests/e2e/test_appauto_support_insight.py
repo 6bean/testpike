@@ -13,6 +13,7 @@ from conftest import (
     add_member,
     api_login,
     assert_no_errors,
+    click_after_mount,
     mk_tester,
 )
 from playwright.sync_api import expect
@@ -128,7 +129,7 @@ def test_appauto_support_insight(page, collectors):
         expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=15000)
         tab = page.locator('[data-test="upgrade-tabs"] #tab-insight')
         expect(tab).to_be_visible(timeout=8000)
-        tab.click()
+        click_after_mount(tab)
         expect(page.locator('[data-test="upgrade-insight-advisor"]')).to_be_visible(timeout=8000)
         expect(page.locator('[data-test="upgrade-insight-window"]')).to_be_visible(timeout=8000)
         expect(page.locator('[data-test="upgrade-insight-flaky"]')).to_be_visible(timeout=8000)

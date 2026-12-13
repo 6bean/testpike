@@ -8,8 +8,9 @@ import java.util.List;
  * deliberation-ring accounting so the persisted preview can surface a
  * non-converged list honestly instead of self-certifying it.
  *
- * @param expansionEnabled false = the K8 switch was off: zero model calls and
- * the caller continues with the legacy one-case-per-line
+ * @param expansionEnabled false = the legacy disabled shape from an older peer
+ * during a rolling upgrade (the master switch was retired): zero model calls
+ * and the caller continues with the legacy one-case-per-line
  * path; nothing is written to the preview ledger
  * @param scenarios surviving scenario items after priority filter and cap
  * @param residualClaims disputes still open when the ring stopped

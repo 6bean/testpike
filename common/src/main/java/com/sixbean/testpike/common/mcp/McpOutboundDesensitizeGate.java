@@ -7,59 +7,38 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sixbean.testpike.common.util.DesensitizeUtils;
 
 /**
- * MCP outbound desensitization gate . Every body that leaves the
- * platform toward an external MCP server is prepared here, so the credential
- * and PII scrubbing rule lives in exactly one place and a new call site
- * cannot bypass it by accident. Lives in the common module because both
- * ai-service (agent tool bags) and core (MCP knowledge sync chain) send
- * outbound bodies — one implementation, zero copies.
- * <p>Behavior contract: with {@code enforce=true} the body runs through the
- * shared {@code DesensitizeUtils} masks (phone/email plus credential shapes)
- * and the payload is marked masked=1; with {@code enforce=false} (explicit
- * enterprise downgrade via the hot-updatable key
- * {@code ai.mcp.outbound-desensitize-enforce}) the body passes through
- * untouched and the payload honestly records masked=0 — the audit trail never
- * pretends scrubbing happened.
- * <p>Fail-closed: when masking itself fails with the gate on, the call must
- * not fall back to sending the raw body — the preparation throws so the
- * sender refuses the outbound (no escape hatch). The enforce flag parses the
- * same way: only an explicit "false" downgrades, missing or unreadable values
- * keep the gate on.
+ * MCP outbound desensitization gate. Every body that leaves the platform
+ * toward an external MCP server is prepared here, so the credential and PII
+ * scrubbing rule lives in exactly one place and a new call site cannot bypass
+ * it by accident. Lives in the common module because both ai-service (agent
+ * tool bags) and core (MCP knowledge sync chain) send outbound bodies — one
+ * implementation, zero copies.
+ * <p>Behavior contract (after the downgrade-switch retirement): every body
+ * runs through the shared {@code DesensitizeUtils} masks (phone/email plus
+ * credential shapes) and the payload is marked masked=1. The former
+ * pass-through tier served no legible user scenario — an off shape only
+ * opened a secret-leak door — so scrubbing is unconditional and the retired
+ * key must never be consulted again (tools/mcp_outbound_coverage_gate.py
+ * pins the never-read shape across every production source).
+ * <p>Fail-closed: when masking itself fails, the call must not fall back to
+ * sending the raw body — the preparation throws so the sender refuses the
+ * outbound (no escape hatch).
  */
 public class McpOutboundDesensitizeGate {
 
-    /** The one hot-updatable K8 key name, shared by every consumer face. */
-    public static final String ENFORCE_KEY = "ai.mcp.outbound-desensitize-enforce";
-
-    private final boolean enforce;
-
-    public McpOutboundDesensitizeGate(boolean enforce) {
-        this.enforce = enforce;
-    }
-
-    /**
-     * Build the gate from the raw config value with the fail-closed rule in
-     * exactly one place: null/blank/unreadable/anything-but-"false" keeps the
-     * gate ON; only an explicit "false" (case and space tolerant) downgrades
-     * to honest pass-through. Silent downgrade is banned by design.
-     */
-    public static McpOutboundDesensitizeGate fromRawValue(String rawValue) {
-        return new McpOutboundDesensitizeGate(rawValue == null
-                || !"false".equalsIgnoreCase(rawValue.trim()));
+    /** Stateless gate: outbound scrubbing applies to every prepared body. */
+    public McpOutboundDesensitizeGate() {
     }
 
     /**
      * Prepare one outbound body for sending to an external MCP server.
      *
      * @param outboundBody the body about to leave the platform (nullable)
-     * @return the body to actually send plus the honest masked facet
-     * @throws IllegalStateException gate on but masking failed — the raw body
-     *         must never be sent as a degraded fallback
+     * @return the scrubbed body to actually send plus the masked facet
+     * @throws IllegalStateException masking failed — the raw body must never
+     *         be sent as a degraded fallback
      */
     public McpOutboundPayload prepare(String outboundBody) {
-        if (!enforce) {
-            return new McpOutboundPayload(outboundBody, 0);
-        }
         if (outboundBody == null || outboundBody.isEmpty()) {
             return new McpOutboundPayload(outboundBody, 1);
         }
@@ -85,16 +64,13 @@ public class McpOutboundDesensitizeGate {
      * Tree-wise scrubbing keeps the JSON valid — a text-level mask over a
      * serialized document can eat quotes and produce an unparsable body.
      *
-     * @throws IllegalStateException gate on but the tree is missing or a mask
-     *         threw — the raw tree must never be sent as a fallback
+     * @throws IllegalStateException the tree is missing or a mask threw — the
+     *         raw tree must never be sent as a fallback
      */
     public JsonNode prepareNode(JsonNode arguments, ObjectMapper mapper) {
         if (arguments == null) {
             throw new IllegalStateException(
                     "MCP outbound desensitization failed, outbound call refused");
-        }
-        if (!enforce) {
-            return arguments;
         }
         try {
             return scrub(arguments, null, mapper);
@@ -124,9 +100,5 @@ public class McpOutboundDesensitizeGate {
             return out;
         }
         return node.deepCopy();
-    }
-
-    public boolean enforce() {
-        return enforce;
     }
 }

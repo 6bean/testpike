@@ -24,13 +24,15 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import (MOUNT_BUDGET_MS, 
-    API_BASE,
+from conftest import (
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
+    API_BASE,
+    MOUNT_BUDGET_MS,
     api_login,
     assert_no_errors,
     pick_project_in_header,
+    row_cmd,
 )
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
@@ -149,7 +151,10 @@ def _open_drawer(page, server_name: str):
     page.goto(f"{__import__('conftest').BASE_URL}/#/extensions?tab=mcp", wait_until="domcontentloaded")
     row = page.locator(".el-table__row", has_text=server_name).first
     expect(row).to_be_visible(timeout=15000)
-    row.get_by_role("button", name="同步订阅").click()
+    # Row actions fold into the "more" menu when the 140px cell cannot fit two
+    # links (site-wide contract since the fold landed); row_cmd is the single
+    # source for inline-vs-overflow resolution (R40), never a raw budget bump.
+    row_cmd(page, row, "sync")
     drawer = page.locator('[data-test="ksync-drawer"]')
     expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
     geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="ksync-drawer"]')
@@ -231,13 +236,15 @@ def test_ledger_scale_create_run_dedup_persist(logged_in, collectors, seeded_ser
     expect(sub_row.first).to_contain_text("尚未同步")
 
     # Immediate run: real admin -> core -> probe -> tools/call -> knowledge landing.
-    sub_row.locator('button:has-text("立即同步")').first.click()
+    # The 110px action cell folds even the first link into "more" (RowActions
+    # width contract); row_cmd resolves inline-vs-overflow from the single source.
+    row_cmd(page, sub_row.first, "run")
     expect(sub_row.first.locator('[data-test="ksync-counts"]')).to_contain_text(
         "新增 1 条", timeout=30000
-    )
+    )  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     # Fingerprint replay: identical payload lands nothing new.
-    sub_row.locator('button:has-text("立即同步")').first.click()
+    row_cmd(page, sub_row.first, "run")
     expect(sub_row.first.locator('[data-test="ksync-counts"]')).to_contain_text(
         "去重跳过", timeout=30000
     )

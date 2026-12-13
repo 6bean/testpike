@@ -4,6 +4,9 @@ import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 import com.sixbean.testpike.aiservice.aichat.domain.component.WriteProposal;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatFailureWording;
 import com.sixbean.testpike.aiservice.aichat.domain.component.AiCtxConfigResolver;
+import com.sixbean.testpike.aiservice.aichat.domain.component.ChatRunDeadlineGuard;
+import com.sixbean.testpike.aiservice.llm.domain.component.LlmTimeoutResolver;
+import java.time.Duration;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatRepairDraft;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ConversationAssemblyRequest;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ConversationContextAssembler;
@@ -73,6 +76,9 @@ public class ChatRunOrchestrator {
 
     /** Execution switch of the dialog kernel (K8, factory default on per R32). */
     static final String KEY_EXEC_ENABLED = "ai.chat.exec-enabled";
+
+    /** zh base + _en mirror bundle of the chat-run cap terminal wording. */
+    static final String CHAT_RUN_LOCALE_BUNDLE = "locales.chat-run";
     /**
  * Safety cap of the autonomous goal-plan continuation : how many
  * extra batches one turn may pick up on its own before it stops and
@@ -554,19 +560,21 @@ public class ChatRunOrchestrator {
     /** First plan.propose call of the transcript (one card per turn); null = none. */
     private static String findPlanProposalArguments(ReActOutcome outcome) {
         return findFirstCallArgument(outcome,
-                com.sixbean.testpike.aiservice.tool.domain.component.PlanProposeTool::isPlanCall,
+                com.sixbean.testpike.aiservice.tool.domain.component.PlanProposeTool.NAME,
                 null);
     }
 
     /**
      * Single-source transcript scanner (R40): first assistant tool call whose
-     * name matches and — when a body predicate is given — whose argument body
-     * passes it; null = none. Every built-in card (plan / clarify) reads the
-     * finished transcript through here, so "one card per turn, first
-     * accepted call wins" is decided in exactly one place.
+     * name resolves to the given contract name — including the wire alias the
+     * provider echoes back (see {@code FcWireNames.matchesAlias}) — and —
+     * when a body predicate is given — whose argument body passes it; null =
+     * none. Every built-in card (plan / clarify) reads the finished transcript
+     * through here, so "one card per turn, first accepted call wins" is
+     * decided in exactly one place.
      */
     private static String findFirstCallArgument(ReActOutcome outcome,
-            java.util.function.Predicate<String> nameMatches,
+            String contractName,
             java.util.function.Predicate<String> bodyAccepts) {
         for (ChatMessage message : outcome.messages()) {
             if (!"assistant".equals(message.role()) || message.toolCalls() == null) {
@@ -575,7 +583,8 @@ public class ChatRunOrchestrator {
             for (com.sixbean.testpike.aiservice.llm.api.dto.AssistantToolCall call
                     : message.toolCalls()) {
                 String name = call.function() == null ? null : call.function().name();
-                if (name == null || !nameMatches.test(name)) {
+                if (!com.sixbean.testpike.aiservice.tool.domain.component
+                        .FcWireNames.matchesAlias(contractName, name)) {
                     continue;
                 }
                 if (bodyAccepts == null || bodyAccepts.test(call.function().arguments())) {
@@ -605,7 +614,20 @@ public class ChatRunOrchestrator {
         if (writeRouted) {
             return;
         }
-        String argumentsJson = findAcceptedClarifyArguments(outcome);
+        // The suspension payload is the accepted clarify call's established
+        // fact (ReActRunner parks it only after the loop executed an accepted
+        // shape), so it is the primary card source: a provider-echoed wire
+        // alias in the transcript can no longer hide the card. The scan stays
+        // as the fallback for outcomes parked without a body, and BOTH sides
+        // re-check the same acceptance predicate (R40, loop and journal can
+        // never disagree about which calls are cards).
+        com.sixbean.testpike.aiservice.tool.domain.component.ClarifyAsk parked =
+                outcome.ask();
+        String argumentsJson = parked != null
+                && com.sixbean.testpike.aiservice.tool.domain.component
+                        .ClarifyTool.isAcceptedShape(parked.argumentsJson())
+                ? parked.argumentsJson()
+                : findAcceptedClarifyArguments(outcome);
         if (argumentsJson == null) {
             return;
         }
@@ -648,7 +670,7 @@ public class ChatRunOrchestrator {
      */
     private static String findAcceptedClarifyArguments(ReActOutcome outcome) {
         return findFirstCallArgument(outcome,
-                com.sixbean.testpike.aiservice.tool.domain.component.ClarifyTool::isClarifyCall,
+                com.sixbean.testpike.aiservice.tool.domain.component.ClarifyTool.NAME,
                 com.sixbean.testpike.aiservice.tool.domain.component.ClarifyTool::isAcceptedShape);
     }
 
@@ -966,45 +988,102 @@ public class ChatRunOrchestrator {
             // frame channel, no new frame type.
             coreGateway.appendChatFrame(sessionId, assistantMessageId, "state",
                     "模型调用中，正在生成回答", null);
-            ReActOutcome outcome = reActRunner.runStreaming(
-                    buildRequest(message, grounding, refs, diagnosis, scene, replay,
-                            userImages, userDocs, null, pinnedContextJson),
-                    message.projectId(),
-                    new LlmFallbackNotice(message.userId(), message.projectId(),
-                            "在线 AI 对话#" + assistantMessageId),
-                    message.userId(), null, null, sessionId, sink);
-            if (sink.aborted()) {
-                // Chat-abort gate : the user's abort already sealed
-                // the ledger honestly in core — this run adds nothing more:
-                // no draft cards, no plan/clarify frames, no goal batches,
-                // and never a done seal over the aborted status.
-                return;
+            ReActOutcome outcome;
+            // Whole-turn deadline cap: arm the guard around the streamed
+            // segment (goal auto batches included — the cap bounds the ONE
+            // dialog turn, not one provider call). When it fires on its timer
+            // thread, the honest terminal seals the ledger even while this
+            // thread stays blocked inside the provider read; afterwards this
+            // thread must add nothing more, so every write checkpoint below
+            // also consults the sink suppression bit.
+            Duration turnCap = chatRunTotalCap();
+            try (ChatRunDeadlineGuard deadline = ChatRunDeadlineGuard.arm(turnCap,
+                    honestTurnTerminal(sessionId, assistantMessageId, message.locale(),
+                            sink, turnCap))) {
+                outcome = reActRunner.runStreaming(
+                        buildRequest(message, grounding, refs, diagnosis, scene, replay,
+                                userImages, userDocs, null, pinnedContextJson),
+                        message.projectId(),
+                        new LlmFallbackNotice(message.userId(), message.projectId(),
+                                "在线 AI 对话#" + assistantMessageId), // no-cjk-keep: legacy notice label; backend locale migration is a separate registered batch
+                        message.userId(), null, null, sessionId, sink);
+                if (deadline.exceeded() || sink.suppressed()) {
+                    return;
+                }
+                if (sink.aborted()) {
+                    // Chat-abort gate : the user's abort already sealed
+                    // the ledger honestly in core — this run adds nothing more:
+                    // no draft cards, no plan/clarify frames, no goal batches,
+                    // and never a done seal over the aborted status.
+                    return;
+                }
+                if (outcome.limitReached()) {
+                    // Round cap without a final answer: say so honestly instead of
+                    // sealing a truncated stream as if the answer had landed.
+                    coreGateway.appendChatFrame(sessionId, assistantMessageId, "error",
+                            "工具循环达到轮次上限，本次回答可能不完整（可在系统设置调大 ai.tool.fc-max-rounds）。", // no-cjk-keep: legacy frame sentence; backend locale migration is a separate registered batch
+                            null);
+                    coreGateway.closeChatMessage(assistantMessageId, "error");
+                    return;
+                }
+                emitRepairDraft(message.projectId(), sessionId, assistantMessageId, diagnosis);
+                boolean writeRouted = emitWriteDraft(message.projectId(), message.userId(),
+                        sessionId, assistantMessageId, outcome,
+                        userImages.stagingTokens());
+                emitPlanFrame(sessionId, assistantMessageId, outcome);
+                emitClarifyFrame(sessionId, assistantMessageId, outcome, writeRouted);
+                if (!runGoalAutoBatches(message, sessionId, assistantMessageId, sink,
+                        grounding, refs, diagnosis, scene, replay, userImages, userDocs,
+                        attributionText(sink, outcome), pinnedContextJson)) {
+                    return;
+                }
+                appendDoneThenClose(sessionId, assistantMessageId, outcome, message.projectId(),
+                        message.userId());
             }
-            if (outcome.limitReached()) {
-                // Round cap without a final answer: say so honestly instead of
-                // sealing a truncated stream as if the answer had landed.
-                coreGateway.appendChatFrame(sessionId, assistantMessageId, "error",
-                        "工具循环达到轮次上限，本次回答可能不完整（可在系统设置调大 ai.tool.fc-max-rounds）。",
-                        null);
-                coreGateway.closeChatMessage(assistantMessageId, "error");
-                return;
-            }
-            emitRepairDraft(message.projectId(), sessionId, assistantMessageId, diagnosis);
-            boolean writeRouted = emitWriteDraft(message.projectId(), message.userId(),
-                    sessionId, assistantMessageId, outcome,
-                    userImages.stagingTokens());
-            emitPlanFrame(sessionId, assistantMessageId, outcome);
-            emitClarifyFrame(sessionId, assistantMessageId, outcome, writeRouted);
-            if (!runGoalAutoBatches(message, sessionId, assistantMessageId, sink,
-                    grounding, refs, diagnosis, scene, replay, userImages, userDocs,
-                    attributionText(sink, outcome), pinnedContextJson)) {
-                return;
-            }
-            appendDoneThenClose(sessionId, assistantMessageId, outcome, message.projectId(),
-                    message.userId());
         } catch (RuntimeException ex) {
             journalFailure(sessionId, assistantMessageId, ex);
         }
+    }
+
+    /**
+     * Whole-turn cap for this dialog run: read once per turn through the
+     * config door, parsed by the SAME window rule the resolver uses (static
+     * seam, R40 — never a second clamp copy here). Hot-updatable, never
+     * cached across turns.
+     */
+    Duration chatRunTotalCap() {
+        return LlmTimeoutResolver.chatRunTotalCap(
+                coreGateway.getSysConfig(LlmTimeoutResolver.CHAT_RUN_DEADLINE_KEY));
+    }
+
+    /**
+     * Honest terminal of the deadline guard : suppress the sink first so the
+     * wedged run thread cannot append frames after the breach, then journal
+     * one keyed error sentence (locale bundle, the asking request's language)
+     * and seal the message row as an error. Runs on the guard's timer thread
+     * exactly once — the ledger sweeper stays the second line of defence if
+     * this write itself fails.
+     */
+    Runnable honestTurnTerminal(long sessionId, long assistantMessageId, String locale,
+                                FrameLedgerStreamSink sink, Duration cap) {
+        return () -> {
+            sink.suppress();
+            long seconds = cap.toSeconds();
+            coreGateway.appendChatFrame(sessionId, assistantMessageId, "error",
+                    com.sixbean.testpike.common.util.LocaleBundleText.text(
+                            turnLocale(locale), CHAT_RUN_LOCALE_BUNDLE,
+                            "run.deadline.exceeded", seconds),
+                    "{\"message_key\":\"chat.run.deadline.exceeded\",\"params\":["
+                            + seconds + "]}");
+            coreGateway.closeChatMessage(assistantMessageId, "error");
+        };
+    }
+
+    /** Asking-request locale → bundle locale (blank falls back to the zh factory default). */
+    private static java.util.Locale turnLocale(String locale) {
+        return locale == null || locale.isBlank()
+                ? java.util.Locale.SIMPLIFIED_CHINESE
+                : java.util.Locale.forLanguageTag(locale.replace('_', '-'));
     }
 
     /**
@@ -1160,7 +1239,6 @@ public class ChatRunOrchestrator {
         // source): the outbound dialog payload — free-text prompt and both
         // vision observation blocks — passes the one masking gate. Config
         // reads are hot per send; stored originals are never transformed.
-        String redactSwitch = coreGateway.getSysConfig(RedactGate.KEY_ENABLED);
         String redactForms = coreGateway.getSysConfig(RedactGate.KEY_PATTERNS);
         StringBuilder system = new StringBuilder(behaviorDirectivesHead(message.projectId()))
                 .append(grounding.zeroHit() ? ZERO_HIT_SUFFIX : GROUNDED_SUFFIX);
@@ -1176,18 +1254,18 @@ public class ChatRunOrchestrator {
         }
         if (scene.attached()) {
             system.append(SCENE_SUFFIX).append("\n—— 截图场景观察 ——\n")
-                    .append(RedactGate.redactOutbound(redactSwitch, redactForms,
+                    .append(RedactGate.redactOutbound(redactForms,
                             scene.sceneBlock()));
         }
         if (userImages != null && userImages.attached()) {
             system.append(USER_IMAGES_SUFFIX)
                     .append("\n—— 用户图片观察 ——\n")
-                    .append(RedactGate.redactOutbound(redactSwitch, redactForms,
+                    .append(RedactGate.redactOutbound(redactForms,
                             userImages.observationBlock()));
         }
         if (userDocs != null && userDocs.attached()) {
             system.append(USER_DOCS_SUFFIX)
-                    .append(RedactGate.redactOutbound(redactSwitch, redactForms,
+                    .append(RedactGate.redactOutbound(redactForms,
                             userDocs.contextBlock()));
         }
         // Closed-family map : one line per registered closed API-access family
@@ -1224,7 +1302,7 @@ public class ChatRunOrchestrator {
                 new ConversationAssemblyRequest(system.toString(),
                         pinnedFactsFor(message, pinnedContextJson),
                         historyFor(message),
-                        RedactGate.redactOutbound(redactSwitch, redactForms, message.prompt()),
+                        RedactGate.redactOutbound(redactForms, message.prompt()),
                         ctxResolver.sessionKeepRecentTurns()),
                 rollingSummary == null ? null
                         : rollingSummary.forTurn(model, message.projectId())));
@@ -1232,30 +1310,20 @@ public class ChatRunOrchestrator {
 
     /**
  * System head resolution for this turn : the
- * gate -> published-row -> degrade-to-contract sequence is single-sourced
+ * published-row -> degrade-to-contract sequence is single-sourced
  * in the behaviour-kernel assembly piece, so the dialog head carries the
  * kernel invariant exactly once like every other upgraded reasoning
  * domain (L0 clause assembly must reach all consumers — the L3 live proof
- * caught this head shipping without it). The built-in constant remains
- * the conservative fallback for the three honest-degradation shapes:
- * switch explicitly off (the family is not even read), no published row,
- * or a failing core read — the turn never gets an empty head and a
- * template outage never takes the dialog down.
+ * caught this head shipping without it). The governance switch was retired
+ * with the R87-B batch, so the directives ride every turn unconditionally;
+ * the built-in constant remains the conservative fallback for the two
+ * honest-degradation shapes: no published row, or a failing core read —
+ * the turn never gets an empty head and a template outage never takes the
+ * dialog down.
  */
     private String behaviorDirectivesHead(long projectId) {
-        String governanceRawValue;
-        try {
-            governanceRawValue = coreGateway.getSysConfig(
-                    com.sixbean.testpike.aiservice.aichat.domain.component
-                            .ChatBehaviorDirectives.KEY_ENABLED);
-        } catch (RuntimeException e) {
-            // A failing config read is just another degradation shape: treat
-            // the switch as absent and let the assembly piece fall back.
-            governanceRawValue = null;
-        }
         return com.sixbean.testpike.aiservice.llm.pipeline
-                .BehaviorKernelAssembly.assembleHead(
-                        governanceRawValue,
+                .BehaviorKernelAssembly.assembleHeadAlwaysOn(
                         () -> coreGateway.promptTemplateLatestByStatus(
                                 com.sixbean.testpike.aiservice.aichat.domain.component
                                         .ChatBehaviorDirectives.TEMPLATE_NAME,
@@ -1291,19 +1359,8 @@ public class ChatRunOrchestrator {
  * chat-goal-echo-directives row wins; a read failure lands on the built-in
  * conservative clause — same shape as the directive family above, the turn
  * never loses its echo instruction and never breaks on a template outage.
- * Closed gate = the clause is not injected and the template is not read.
  */
     private String goalEchoClauseGroup() {
-        String governanceRawValue;
-        try {
-            governanceRawValue = coreGateway.getSysConfig(
-                    com.sixbean.testpike.aiservice.llm.pipeline.GoalEchoGate.KEY_ENABLED);
-        } catch (RuntimeException e) {
-            governanceRawValue = null;
-        }
-        if (!com.sixbean.testpike.aiservice.llm.pipeline.GoalEchoGate.enabled(governanceRawValue)) {
-            return "";
-        }
         CoreGateway.PromptTemplateBrief publishedRow = null;
         try {
             publishedRow = coreGateway.promptTemplateLatestByStatus(
@@ -1320,26 +1377,14 @@ public class ChatRunOrchestrator {
     /**
      * Goal-attribution clause group (behaviour kernel round-2 item 1): the
      * per-round self-report instruction appended to the dialog system head
-     * while the factory-on gate is open. Published
-     * chat-goal-attribution-directives row wins; a read failure lands on
-     * the built-in conservative clause — same shape as the echo family, so
-     * a template outage never costs the dialog its lifecycle instruction
-     * and a closed gate simply removes the clause (legacy posture, byte
-     * for byte).
+     * on every turn (R87-C retirement: the governance key row is gone and
+     * the clause is always on, byte-identical to the former open-gate
+     * posture). Published chat-goal-attribution-directives row wins; a read
+     * failure lands on the built-in conservative clause — same shape as the
+     * echo family, so a template outage never costs the dialog its
+     * lifecycle instruction.
      */
     private String goalAttributionClauseGroup() {
-        String governanceRawValue;
-        try {
-            governanceRawValue = coreGateway.getSysConfig(
-                    com.sixbean.testpike.aiservice.aichat.domain.component
-                            .GoalAttributionGate.KEY_ENABLED);
-        } catch (RuntimeException e) {
-            governanceRawValue = null;
-        }
-        if (!com.sixbean.testpike.aiservice.aichat.domain.component
-                .GoalAttributionGate.enabled(governanceRawValue)) {
-            return "";
-        }
         CoreGateway.PromptTemplateBrief publishedRow = null;
         try {
             publishedRow = coreGateway.promptTemplateLatestByStatus(
@@ -1662,19 +1707,11 @@ public class ChatRunOrchestrator {
             return true;
         }
         int cap = goalAutoBatchCap();
-        // Attribution guard (behaviour kernel round-2 item 1), read ONCE per
-        // turn (hot-update semantics): while the factory-on gate is open,
-        // all loads nothing (the ruling's pinned fail-safe — prefer losing
-        // continuity over polluting correctness).
-        boolean attributionGuard;
-        try {
-            attributionGuard = com.sixbean.testpike.aiservice.aichat.domain.component
-                    .GoalAttributionGate.enabled(
-                            coreGateway.getSysConfig(com.sixbean.testpike.aiservice
-                                    .aichat.domain.component.GoalAttributionGate.KEY_ENABLED));
-        } catch (RuntimeException doorDown) {
-            attributionGuard = true;
-        }
+        // Attribution guard (behaviour kernel round-2 item 1), always on
+        // (R87-C retirement: no governance read): every auto-carry decision
+        // parses the answer's self-reported frame; a missing frame loads
+        // nothing (the ruling's pinned fail-safe — prefer losing continuity
+        // over polluting correctness).
         // Cost transparency : ONE ledger read per
         // turn — the same sessionTotalTokens door the budget gate and the E9
         // cost view use — carried into every open-tail sentence below.
@@ -1698,32 +1735,30 @@ public class ChatRunOrchestrator {
                 }
                 return true;
             }
-            if (attributionGuard) {
-                com.sixbean.testpike.aiservice.aichat.domain.component.GoalAttributionFrame
-                        frame = com.sixbean.testpike.aiservice.aichat.domain.component
-                                .GoalAttributionGate.parse(lastAnswer);
-                if (frame == com.sixbean.testpike.aiservice.aichat.domain.component
-                        .GoalAttributionFrame.OPEN_NEW) {
-                    goalPlanStore.upsertIfChanged(sessionId, CURRENT_PLAN_VERSION,
-                            com.sixbean.testpike.aiservice.aichat.domain.component
-                                    .GoalPlanLedger.withNewGoalClosure(stepsJson));
-                    coreGateway.appendChatFrame(sessionId, assistantMessageId, "state",
-                            com.sixbean.testpike.aiservice.aichat.domain.component.GoalCostLine
-                                    .appendCostTail("本轮自报开新：旧目标已显式结束并留痕（"
-                                            + open.size() + " 步未继续推进），"
-                                            + "其内容不会进入新答案。", consumed), null);
-                    return true;
-                }
-                if (frame == com.sixbean.testpike.aiservice.aichat.domain.component
-                        .GoalAttributionFrame.FRAME_MISSING) {
-                    coreGateway.appendChatFrame(sessionId, assistantMessageId, "state",
-                            com.sixbean.testpike.aiservice.aichat.domain.component.GoalCostLine
-                                    .appendCostTail("本轮回答未自报目标归属（续旧/开新），"
-                                            + "为防旧目标内容混入，未完成的目标本轮未自动接续；"
-                                            + "发送「" + GoalPlanLedger.RESUME_COMMAND
-                                            + "」可手动接续。", consumed), null);
-                    return true;
-                }
+            com.sixbean.testpike.aiservice.aichat.domain.component.GoalAttributionFrame
+                    frame = com.sixbean.testpike.aiservice.aichat.domain.component
+                            .GoalAttributionGate.parse(lastAnswer);
+            if (frame == com.sixbean.testpike.aiservice.aichat.domain.component
+                    .GoalAttributionFrame.OPEN_NEW) {
+                goalPlanStore.upsertIfChanged(sessionId, CURRENT_PLAN_VERSION,
+                        com.sixbean.testpike.aiservice.aichat.domain.component
+                                .GoalPlanLedger.withNewGoalClosure(stepsJson));
+                coreGateway.appendChatFrame(sessionId, assistantMessageId, "state",
+                        com.sixbean.testpike.aiservice.aichat.domain.component.GoalCostLine
+                                .appendCostTail("本轮自报开新：旧目标已显式结束并留痕（" // no-cjk-keep: screen face owned by the orchestrator englishization batch, moved verbatim by the guard unwrap
+                                        + open.size() + " 步未继续推进），" // no-cjk-keep: continuation of the moved screen sentence
+                                        + "其内容不会进入新答案。", consumed), null); // no-cjk-keep: continuation of the moved screen sentence
+                return true;
+            }
+            if (frame == com.sixbean.testpike.aiservice.aichat.domain.component
+                    .GoalAttributionFrame.FRAME_MISSING) {
+                coreGateway.appendChatFrame(sessionId, assistantMessageId, "state",
+                        com.sixbean.testpike.aiservice.aichat.domain.component.GoalCostLine
+                                .appendCostTail("本轮回答未自报目标归属（续旧/开新），" // no-cjk-keep: screen face owned by the orchestrator englishization batch, moved verbatim by the guard unwrap
+                                        + "为防旧目标内容混入，未完成的目标本轮未自动接续；" // no-cjk-keep: continuation of the moved screen sentence
+                                        + "发送「" + GoalPlanLedger.RESUME_COMMAND // no-cjk-keep: continuation of the moved screen sentence
+                                        + "」可手动接续。", consumed), null); // no-cjk-keep: continuation of the moved screen sentence
+                return true;
             }
             if (auto >= cap) {
                 coreGateway.appendChatFrame(sessionId, assistantMessageId, "state",
@@ -1748,9 +1783,11 @@ public class ChatRunOrchestrator {
                     new LlmFallbackNotice(message.userId(), message.projectId(),
                             "在线 AI 对话#" + assistantMessageId),
                     message.userId(), null, null, sessionId, sink);
-            if (sink.aborted()) {
+            if (sink.aborted() || sink.suppressed()) {
                 // Post-batch abort read : a mid-batch click seals the
                 // turn — the batch's outcome never reaches draft emission.
+                // Same posture for the whole-turn cap: the guard already
+                // sealed the ledger honestly, so no further batch starts.
                 return false;
             }
             if (outcome.limitReached()) {

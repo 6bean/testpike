@@ -23,8 +23,17 @@ import json
 
 import httpx
 import pytest
-from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, _site_url, api_login,
-                      assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS)
+from conftest import (
+    ADMIN_PASSWORD,
+    API_BASE,
+    BASE_URL,
+    _site_url,
+    api_login,
+    assert_no_errors,
+    click_after_mount,
+    open_journey_leaf,
+    MOUNT_BUDGET_MS,
+)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -132,7 +141,7 @@ def test_flow_canvas_full_spectrum(page, collectors, api_client, uniq):
         # `<renderId>-flowchart-<nodeId>-<counter>`; the page parser trims it.
         hit = next(n for n in mapped if n["stepIndex"] == 1)
         nid = hit["id"]
-        page.locator(f'{SVG} g.node[id*="flowchart-{nid}-"]').first.click()
+        click_after_mount(page.locator(f'{SVG} g.node[id*="flowchart-{nid}-"]').first)
         card = page.locator(STEP_CARD)
         expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator("[data-test='flow-canvas-jump-btn']")).to_be_visible()

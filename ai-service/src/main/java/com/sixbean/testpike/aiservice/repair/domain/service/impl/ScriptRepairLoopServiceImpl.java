@@ -61,9 +61,6 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
     /** Process-stream partition of the script-repair face (shared event door). */
     static final String PROCESS_JOB_KIND = RepairClarifyResume.JOB_KIND;
 
-    /** Behaviour-directive gate for this leg (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.repair.script-repair-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "script-repair-directives";
 
@@ -234,16 +231,17 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
     }
 
     /**
-     * System head for one reasoning call through the shared L0 assembly:
-     * governance gate first (closed = zero template reads), the published template
-     * row when open, the built-in contract on any miss, and the failure-transparency
-     * and evidence-first invariant appended exactly once.
+     * System head for one reasoning call through the shared L0 assembly
+     * (R87-B retirement: the governance key is gone, so the published
+     * template row always rides the always-on door; any miss or failing read
+     * degrades to the built-in contract and the failure-transparency and
+     * evidence-first invariant is appended exactly once).
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 RepairPromptTemplate.SYSTEM,
-                "行为指令模板读路径不可用，本轮脚本修复提案回退内置契约");
+                "script-repair directive template route unavailable, this repair proposal falls back to the built-in contract");
     }
 
     

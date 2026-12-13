@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.document.domain.component;
 
-import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
-import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -15,17 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Contract family for table/fence atomic chunking (DOCX batch segment A):
  * a pipe table and a fenced code block are indivisible logical units inside a
  * chunk, an over-budget table shards by data rows with a header copy on every
- * shard, and the disabled switch must keep the previous per-character behavior
- * byte for byte so the feature flag is a real rollback channel.
+ * shard.
  */
 class MarkdownChunkSplitterTest {
 
-    private static final String TABLE_ATOMIC_KEY = "ai.doc.table-atomic.enabled";
-
-    private static MarkdownChunkSplitter splitter(boolean tableAtomic) {
-        ConfigCacheHolder holder = new ConfigCacheHolder();
-        holder.put(TABLE_ATOMIC_KEY, tableAtomic ? "1" : "0");
-        return new MarkdownChunkSplitter(new SystemConfigReader(holder));
+    private static MarkdownChunkSplitter splitter() {
+        return new MarkdownChunkSplitter();
     }
 
     private static String headerRow() {
@@ -56,7 +49,7 @@ class MarkdownChunkSplitterTest {
     @Test
     void smallTableStaysAtomicInsideOnePiece() {
         String doc = "# Ops\n" + tableBlock(1, 6) + "\nTail sentence.\n";
-        List<ChunkPiece> pieces = splitter(true).split(doc);
+        List<ChunkPiece> pieces = splitter().split(doc);
         List<String> matched = contents(pieces).stream()
                 .filter(c -> c.contains(headerRow())).toList();
         assertEquals(1, matched.size(), "small table must live entirely in exactly one piece");
@@ -68,7 +61,7 @@ class MarkdownChunkSplitterTest {
     @Test
     void largeTableShardsCarryHeaderCopiesAndContinuationMarkers() {
         String doc = "# Chapter A > Sub\n" + tableBlock(1, 100);
-        List<ChunkPiece> pieces = splitter(true).split(doc);
+        List<ChunkPiece> pieces = splitter().split(doc);
         List<ChunkPiece> shards = pieces.stream()
                 .filter(p -> p.content().startsWith(headerRow())).toList();
         assertFalse(shards.isEmpty());
@@ -101,7 +94,7 @@ class MarkdownChunkSplitterTest {
     void oversizedTableRowIsKeptWholeInsteadOfCutMidRow() {
         String wideRow = "| " + "long-".repeat(200) + " |";
         String doc = tableBlock(1, 2) + wideRow + "\n" + dataRow(999);
-        List<ChunkPiece> pieces = splitter(true).split(doc);
+        List<ChunkPiece> pieces = splitter().split(doc);
         assertTrue(contents(pieces).stream().anyMatch(c -> c.contains(wideRow)),
                 "a row wider than the budget stays whole — a table row is the minimum indivisible unit");
     }
@@ -115,7 +108,7 @@ class MarkdownChunkSplitterTest {
         fence.append("# this looks like a heading but is code\n");
         fence.append("```\n");
         String doc = "# Sec\n" + fence + "After fence.\n";
-        List<ChunkPiece> pieces = splitter(true).split(doc);
+        List<ChunkPiece> pieces = splitter().split(doc);
         List<String> withFence = contents(pieces).stream()
                 .filter(c -> c.contains("```java")).toList();
         assertEquals(1, withFence.size(), "fence body must never be split across pieces");
@@ -130,33 +123,15 @@ class MarkdownChunkSplitterTest {
         for (int i = 0; i < 40; i++) {
             fence.append("tail line ").append(i).append(" xx\n");
         }
-        List<ChunkPiece> pieces = splitter(true).split(fence.toString());
+        List<ChunkPiece> pieces = splitter().split(fence.toString());
         assertEquals(1, pieces.size(), "an unclosed fence still must not be cut mid-row");
         assertTrue(pieces.get(0).content().startsWith("```text"));
         assertTrue(pieces.get(0).content().contains("tail line 39"));
     }
-
-    @Test
-    void disabledSwitchKeepsLegacyMidRowSplitByteForByte() {
-        String wideRow = "| " + "long-".repeat(200) + " |";
-        String doc = tableBlock(1, 2) + wideRow + "\n" + dataRow(999);
-        List<ChunkPiece> pieces = splitter(false).split(doc);
-        List<String> first = contents(pieces);
-        // Legacy keeps every fitting line in the pending buffer, so the first piece
-        // ends where the wide row crosses the budget; the wide row itself is cut at
-        // exact 480-char boundaries — the mid-row split the atomic path must remove.
-        assertEquals(headerRow() + "\n" + separatorRow() + "\n" + dataRow(1) + "\n" + dataRow(2),
-                first.get(0), "disabled path keeps the legacy pending accumulation");
-        assertEquals(480, first.get(1).length(),
-                "disabled path keeps the legacy character-level resplit of the long row");
-        assertFalse(first.stream().anyMatch(c -> c.contains(wideRow)),
-                "disabled path must not apply the atomic-table rules");
-    }
-
     @Test
     void tableUnitsDoNotContinueAcrossBlankLines() {
         String doc = tableBlock(1, 3) + "\n" + tableBlock(500, 40);
-        List<ChunkPiece> pieces = splitter(true).split(doc);
+        List<ChunkPiece> pieces = splitter().split(doc);
         List<ChunkPiece> bigShards = pieces.stream()
                 .filter(p -> !p.content().contains(dataRow(1))).toList();
         assertTrue(bigShards.size() >= 2, "the second table alone exceeds the budget and must shard");
@@ -171,7 +146,7 @@ class MarkdownChunkSplitterTest {
 
     @Test
     void blankAndNullInputStayEmpty() {
-        assertTrue(splitter(true).split(null).isEmpty());
-        assertTrue(splitter(true).split("   \n\n").isEmpty());
+        assertTrue(splitter().split(null).isEmpty());
+        assertTrue(splitter().split("   \n\n").isEmpty());
     }
 }

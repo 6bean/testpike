@@ -43,7 +43,10 @@ from conftest import (
     inject_token,
     open_apitest_datasource_item,
 )
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)
 
 pytestmark = pytest.mark.timeout(600)
 
@@ -135,7 +138,7 @@ def test_t368_promote_journey(page, collectors, api_client, uniq):
         box = page.locator(".el-message-box")
         expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("变成回归用例")
-        page.locator('.el-message-box__btns button.el-button--primary').click()
+        click_after_mount(page.locator('.el-message-box__btns button.el-button--primary'))
         expect(page.locator(".el-message--success").first).to_contain_text(
             "已生成回归用例", timeout=15000)
         badge = page.locator('[data-test="apitest-promoted-badge"]')

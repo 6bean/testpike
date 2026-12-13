@@ -77,7 +77,6 @@ class ScenarioEnumerationDensityFloorTest {
     }
 
     private void stubRun() {
-        when(coreGateway.getSysConfig(ScenarioStrategy.KEY_EXPAND_ENABLED)).thenReturn("1");
         when(coreGateway.getSysConfig(ScenarioStrategy.KEY_MAX_PER_REQUIREMENT))
                 .thenReturn("8");
         when(coreGateway.getSysConfig(

@@ -191,10 +191,28 @@ class ContextBudgetChapterAlignedTest {
                         List.of(chunk(1, "A", 5), chunk(2, "B", 5)), true));
     }
 
-    /** The hot key carries the ruled name and the factory-ON reading face. */
+    /** Retirement duty (R87-C): the chapter-aligned grouping key left the
+     *  code face entirely — no production source may read or name it any
+     *  more. The scan fails while a reader exists and the walk itself is
+     *  asserted, so a blind probe never answers "clean". */
     @Test
-    void keyNameIsTheRuledKey() {
-        assertEquals("ai.doc.chapter-aligned-grouping.enabled",
-                ContextBudgetPlanner.KEY_CHAPTER_ALIGNED_GROUPING);
+    void retiredKeyHasNoProductionReader() throws Exception {
+        java.nio.file.Path root = java.nio.file.Path.of("src", "main", "java");
+        assertTrue(java.nio.file.Files.isDirectory(root),
+                "the reader scan must see the module source tree, not judge blind");
+        List<String> hits = new ArrayList<>();
+        try (var walk = java.nio.file.Files.walk(root)) {
+            walk.filter(p -> p.toString().endsWith(".java")).forEach(p -> {
+                try {
+                    if (java.nio.file.Files.readString(p)
+                            .contains("ai.doc.chapter-aligned-grouping.")) {
+                        hits.add(p.toString());
+                    }
+                } catch (java.io.IOException readFailure) {
+                    throw new IllegalStateException(readFailure);
+                }
+            });
+        }
+        assertTrue(hits.isEmpty(), "retired key is still named on the code face: " + hits);
     }
 }

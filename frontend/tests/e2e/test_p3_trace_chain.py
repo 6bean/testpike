@@ -4,6 +4,7 @@ import uuid
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to, row_cmd, sql_query
+from conftest import click_after_mount
 
 
 
@@ -153,7 +154,7 @@ def test_p3_trace_chain_reverse_case_page(logged_in, api_client, collectors, uni
         expect(req_node).to_contain_text(f"结算需求_{uniq}")
         expect(req_node).to_contain_text("活跃")
 
-        req_node.locator(".el-link").first.click()
+        click_after_mount(req_node.locator(".el-link").first)
         page.wait_for_url("**/requirements**", timeout=15000)
         expect(page.locator('[data-test="req-filter-keyword"]')).to_have_value(
             f"结算需求_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese fixture text is the assertion target

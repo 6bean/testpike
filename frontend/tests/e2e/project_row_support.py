@@ -8,13 +8,14 @@ once (R40).
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, MOUNT_BUDGET_MS
+from conftest import fill_after_mount
 
 
 def search_project_row(page, name):
     """Open the projects page, filter by name, return the matched row."""
     page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
     expect(page.locator('[data-test="project-table"]')).to_be_visible(timeout=15000)
-    page.fill('input[data-test="project-search"]', name)
+    fill_after_mount(page.locator('input[data-test="project-search"]'), name)
     page.press('input[data-test="project-search"]', "Enter")
     row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=name).first
     expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)

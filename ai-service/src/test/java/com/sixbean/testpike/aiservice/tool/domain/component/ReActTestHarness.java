@@ -52,7 +52,7 @@ final class ReActTestHarness {
                 new FcRoundPolicy(gateway),
                 new AggregateQueryTool(gateway, MAPPER),
                 com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting.NONE,
-                null, null, null, null, null, traceTool);
+                null, null, null, null, traceTool);
     }
 
     /** Assembly plus built-in definition stub shared by the trace search specs. */

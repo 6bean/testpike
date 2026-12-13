@@ -24,10 +24,12 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # noqa: F401 - shared chain helpers
+from conftest import (
+    # noqa: F401 - shared chain helpers
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     pick_apitest_collection,
     pick_apitest_request,
@@ -137,7 +139,7 @@ def test_apitest_rejudge_journey(page, collectors, api_client, uniq):
         pick_apitest_request(page, f"rejudge hop {suffix}")
         # Run history lives in its own workspace tab; the rows exist but stay
         # hidden until that tab is front.
-        page.locator('#tab-history').click()
+        click_after_mount(page.locator('#tab-history'))
         # The pane opens on the compare view (which needs >= 2 runs), so a
         # single-run history renders no rows there; switch to the list view
         # before asserting the row itself.

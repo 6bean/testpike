@@ -88,17 +88,6 @@ public class ContextBudgetPlanner {
     public static final double MIN_OUTPUT_AMPLIFICATION = 0.1;
     public static final double MAX_OUTPUT_AMPLIFICATION = 10.0;
 
-    // : chapter-aligned grouping — a sealed group must never weld two
-    // chapters together unless a single chapter alone busts the node caps.
-    // The boundary is judged ahead of the budget/chunk-count face inside the
-    // SAME greedy loop (no second implementation); the overlap tail keeps
-    // riding across the seam. Factory ON: only an explicit "false" restores
-    // the legacy budget-only greedy, byte-identical to the pre- grouping
-    // face. Write side validates the bool form in core ConfigServiceImpl;
-    // the reader fails closed to ON. The final-bucket plane is NOT touched.
-    public static final String KEY_CHAPTER_ALIGNED_GROUPING =
-            "ai.doc.chapter-aligned-grouping.enabled";
-
     // K8 key capping ONE final-extraction request . Empty or
     // absent = automatic ceiling = effective budget x DEFAULT_BUCKET_HEADROOM;
     // 0 disables bucketing, keeping the legacy single monolithic call exactly
@@ -743,10 +732,11 @@ public class ContextBudgetPlanner {
  * : the chapter-bucket face of the final extraction call. The
  * together while each chapter alone fits under the ceiling — the same
  * shared greedy loop ({@link #plan}, single source) runs with the
- * chapter-boundary predicate in force. The face follows the planner's
- * {@code chapterAligned} posture: with the hot key off the answer is
- * byte-identical to {@link #planBucketsByTokens} (legacy budget-only
- * shape stays reproducible). Only a single chapter busting the ceiling
+ * chapter-boundary predicate in force. The extraction plane rides the
+ * unconditional aligned face (the R87-C retirement); only a planner
+ * explicitly assembled on the legacy pin answers byte-identical to
+ * {@link #planBucketsByTokens}, which keeps the legacy shape reproducible
+ * for the contract families. Only a single chapter busting the ceiling
  * may split inside its own chapter — never across two.
  */
     public List<List<Map<String, Object>>> planChapterBucketsByTokens(int bucketTokenBudget,

@@ -21,9 +21,6 @@ public class AiCtxProperties {
     /** Cap of injected project-memory items (never a full system-prompt dump). */
     private int memoryMaxItems = 30;
 
-    /** Over-budget self-heal (pre-flight fold + provider-400 summary retry) ships ON. */
-    private boolean healOverBudget = true;
-
     /** Pre-flight fold line as percent of the routed endpoint prompt limit. */
     private int healPreflightRatio = 95;
 
@@ -49,14 +46,6 @@ public class AiCtxProperties {
 
     public void setMemoryMaxItems(int memoryMaxItems) {
         this.memoryMaxItems = memoryMaxItems;
-    }
-
-    public boolean isHealOverBudget() {
-        return healOverBudget;
-    }
-
-    public void setHealOverBudget(boolean healOverBudget) {
-        this.healOverBudget = healOverBudget;
     }
 
     public int getHealPreflightRatio() {

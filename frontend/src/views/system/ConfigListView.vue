@@ -60,24 +60,6 @@
       </div>
 
  
-      <div v-if="styleGateCfg" class="repair-gate-card" data-test="style-gate-card">
-        <div class="repair-gate-title">
-          <el-icon><MagicStick /></el-icon>
-          <span>{{ t('config.styleGateTitle') }}</span>
-          <span class="repair-gate-sub">{{ t('config.styleGateSub') }}</span>
-        </div>
-        <div class="repair-gate-row">
-          <span class="repair-gate-label">{{ t('config.styleGateLabel') }}</span>
-          <el-switch
-            :model-value="styleGateCfg.configValue === '1'"
-            :disabled="gateSaving"
-            data-test="style-gate-enabled"
-            @change="onStyleGateChange"
-          />
-          <span class="repair-gate-hint">{{ t('config.styleGateHint') }}</span>
-        </div>
-      </div>
-
       <!-- R-4 AI mock switch family : the master gate
  ai.mock.enabled ANDed with one sub-switch per AI application point.
  Each switch states what it does / what it costs in tokens / how the
@@ -463,11 +445,9 @@ async function onRetentionRun() {
 
 const REPAIR_KEY_ENABLED = 'ai.repair.enabled'
 const REPAIR_KEY_ROUNDS = 'ai.repair.rounds'
-const STYLE_KEY_ENABLED = 'script.style-gate.enabled'
 const gateSaving = ref(false)
 const repairEnabledCfg = computed(() => list.value.find((c) => c.configKey === REPAIR_KEY_ENABLED) ?? null)
 const repairRoundsCfg = computed(() => list.value.find((c) => c.configKey === REPAIR_KEY_ROUNDS) ?? null)
-const styleGateCfg = computed(() => list.value.find((c) => c.configKey === STYLE_KEY_ENABLED) ?? null)
 
 // R-4 : AI mock switch family — master gate ∧ per-application-point
 // sub-switches; sub-switches are disabled while the master is off because the
@@ -511,10 +491,6 @@ function onRepairEnabledChange(checked: boolean) {
 
 function onRepairRoundsChange(val: number | undefined) {
   if (repairRoundsCfg.value && val != null) void saveGateCfg(repairRoundsCfg.value, String(val))
-}
-
-function onStyleGateChange(checked: boolean) {
-  if (styleGateCfg.value) void saveGateCfg(styleGateCfg.value, checked ? '1' : '0')
 }
 
 onMounted(load)

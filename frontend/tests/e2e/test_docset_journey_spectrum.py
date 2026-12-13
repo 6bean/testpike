@@ -2,8 +2,9 @@ from playwright.sync_api import expect
 
 from conftest import (
     ADMIN_PASSWORD,
-    assert_no_errors,
     api_login,
+    assert_no_errors,
+    click_after_mount,
     inject_user_token,
 )
 from doc_page_fixtures import (
@@ -85,7 +86,7 @@ def test_docset_journey_spectrum(page, collectors, api_client, uniq):
         keyword_rows(page, "e2e-dsA-")
         expect(table_rows(page)).to_have_count(2)
         select_all_rows(page)
-        page.locator('[data-test="doc-set-assign-btn"]').click()
+        click_after_mount(page.locator('[data-test="doc-set-assign-btn"]'))
         dialog = page.locator('[data-test="doc-assign-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
         gauge_dialog(page, '[data-test="doc-assign-dialog"]', "doc-assign-dialog")

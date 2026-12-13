@@ -28,7 +28,12 @@ import time
 import uuid
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import (
+    BASE_URL,
+    assert_no_errors,
+    click_after_mount,
+    sql_query,
+)
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("perf-ai-gate")]
@@ -83,7 +88,7 @@ def test_perf_wizard_ai_draft_door_gate_and_persist_free(logged_in, api_client, 
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
         page.goto(f"{BASE_URL}/#/perf?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="perf-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="perf-create-btn"]'))
         expect(page.locator('[data-test="pw-step-target"]')).to_be_visible(timeout=8000)
 
         # ---- door 1: honest absence before typing ----

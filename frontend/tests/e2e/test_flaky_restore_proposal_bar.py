@@ -18,7 +18,10 @@ import time
 import psycopg2
 import pytest
 from conftest import BASE_URL, assert_no_errors, pick_project_in_header
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -128,7 +131,7 @@ def test_flaky_restore_proposal_bar(logged_in, collectors, api_client, uniq):
         # Second proposal -> refresh -> expand -> count hard-equals backend rows,
         # and the list container carries the scroll containment (worst-scale posture)
         case2, probe2 = propose_case(cur, api_client, project_id, uniq, "B", green_count)
-        page.locator('[data-test="flaky-proposal-refresh"]').click()
+        click_after_mount(page.locator('[data-test="flaky-proposal-refresh"]'))
         expect(page.locator('[data-test="flaky-proposal-summary"]')).to_contain_text("2", timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="flaky-proposal-toggle"]').click()
         expect(items).to_have_count(2, timeout=MOUNT_BUDGET_MS)

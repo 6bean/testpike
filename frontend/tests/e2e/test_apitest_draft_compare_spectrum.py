@@ -23,6 +23,7 @@ from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     pick_apitest_collection,
     pick_apitest_request,
@@ -130,7 +131,7 @@ def test_apitest_draft_restore_and_history_compare(page, collectors, api_client,
         pick_project_in_header(page, f"compare project {suffix}")
         _open_request(page, pid, f"compare collection {suffix}", f"compare hop {suffix}")
 
-        page.get_by_role("tab", name="运行历史").click()
+        click_after_mount(page.get_by_role("tab", name="运行历史"))  # no-cjk-keep: on-screen Chinese label is the locator target
         pane = page.locator('[data-test="apitest-workspace-pane-history"]')
         expect(pane).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Default view is the compare one: its toggle choice is pre-selected.

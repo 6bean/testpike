@@ -26,9 +26,11 @@ import time
 
 import psycopg2
 import pytest
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     seed_project,
 )
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
@@ -162,7 +164,7 @@ def test_qa_gen_revisit_journey(logged_in, collectors, api_client, uniq):
                 cursor_reads.append(m.group(1))
 
         page.on("request", on_request)
-        page.locator('[data-test="evalset-qaruns-btn"]').click()
+        click_after_mount(page.locator('[data-test="evalset-qaruns-btn"]'))
         dialog = page.locator('[data-test="qagen-runs-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # R81 door repayment : the run-history dialog opens on its

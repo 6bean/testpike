@@ -3,7 +3,6 @@ package com.sixbean.testpike.aiservice.gen.domain.service.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.gen.domain.component.CaseJsonParser;
 import com.sixbean.testpike.aiservice.gen.domain.component.FidelityGate;
-import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
 import com.sixbean.testpike.aiservice.gen.domain.component.ScriptLimitResolver;
 import com.sixbean.testpike.aiservice.gen.domain.component.SelfCheckValidator;
 import com.sixbean.testpike.aiservice.gen.domain.component.CoverageChecker;
@@ -77,7 +76,6 @@ class Stage2ResourceContextWiringTest {
     @BeforeEach
     void wireInfrastructure() {
         when(llmRouter.route(PROJECT_ID)).thenReturn(GenWiringHarness.ENDPOINT);
-        when(coreGateway.getSysConfig(GenStructuredOutput.GATE_KEY)).thenReturn("0");
         // Fold the slice-A repair history door out of this suite's accounting:
         // cap 0 = segment off and no ledger read (gate semantics, not a mock).
         when(coreGateway.getSysConfig("ai.repair.rounds")).thenReturn("0");

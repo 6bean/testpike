@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 import pytest
 from conftest import BASE_URL, assert_no_errors
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 # Journey group indexes (group-<index> data-test anchors); after the two-level
@@ -75,7 +78,7 @@ def test_v9_menu_icons_20_expand_10_routes(logged_in, collectors):
             _set_group_open(page, box, False)
         if cycle in (7, 15):
             dark_before = page.evaluate("() => document.documentElement.classList.contains('dark')")
-            page.locator(".header-icon").first.click()
+            click_after_mount(page.locator(".header-icon").first)
             page.wait_for_function(
                 "(d) => document.documentElement.classList.contains('dark') !== d",
                 arg=dark_before, timeout=5000)

@@ -2,7 +2,6 @@ package com.sixbean.testpike.aiservice.classify.domain.service.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
 import com.sixbean.testpike.aiservice.classify.domain.component.FailureClassifyPromptTemplate;
 import com.sixbean.testpike.aiservice.classify.domain.service.FailureClassifyService;
 import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
@@ -45,13 +44,6 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
     private static final int CLASS_MAX = 3;
     
     private static final String FUNCTION_NAME = "失败归因";
-
-    /**
-     * Factory-on governance key for the operator-tuned behaviour-directive
-     * template read (same tri-state semantics as the dialog family: only an
-     * explicit 0/false closes it; a missing row keeps directives on).
-     */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.classify.directives.enabled";
 
     /** Template family of this domain (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "classify-directives";
@@ -102,17 +94,19 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
     }
 
     /**
-     * Head for one attribution run: the face's published vision family when the
-     * face's template route is open, else the legacy directive route, else the
-     * built-in contract. The resolved tier names the family version the ledger
-     * pins; a head that came from no published family names no version.
+     * Head for one attribution run: the face's published vision family is
+     * always consulted (governance key retired, R87-B), falling through to the
+     * legacy directive route, else the built-in contract. The resolved tier
+     * names the family version the ledger pins; a head that came from no
+     * published family names no version.
      */
     VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
-        String gate = coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED);
         return promptFamilyReader == null
-                ? VisionPromptFamilyReader.withoutReader(gate, this::behaviorDirectivesHead)
+                ? VisionPromptFamilyReader.withoutReader(
+                        BehaviorKernelAssembly.RETIRED_GATE_RAW, this::behaviorDirectivesHead)
                 : promptFamilyReader.resolveGated(VisionOutputSchema.Feature.FAILURE_ATTRIBUTION,
-                        FailureClassifyPromptTemplate.SYSTEM, gate, this::behaviorDirectivesHead);
+                        FailureClassifyPromptTemplate.SYSTEM,
+                        BehaviorKernelAssembly.RETIRED_GATE_RAW, this::behaviorDirectivesHead);
     }
 
     @Override
@@ -274,18 +268,17 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
     }
 
     /**
- * Behaviour-kernel head for one classification run , R40:
- * gate/read/degrade sequence single-sourced in the assembly piece). Fresh
+ * Behaviour-kernel head for one classification run (R40: the read/degrade
+ * sequence single-sourced in the assembly piece; the governance key is retired
+ * so the published row is consulted on every run). Fresh
  * reads per run (uncached, so a template edit lands on the very next
  * classification); a failing read degrades to the built-in contract and
  * never takes the classification chain down.
  */
     private String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHead(
-                coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED),
-                () -> coreGateway.promptTemplateLatestByStatus(TEMPLATE_NAME,
-                        TEMPLATE_DOMAIN, ChatBehaviorDirectives.PUBLISHED_STATUS),
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 FailureClassifyPromptTemplate.SYSTEM,
-                "C3 行为指令模板读路径不可用，本轮归因回退内置契约");
+                "C3 behaviour-directive template read unavailable, falling back to the built-in contract this run");
     }
 }

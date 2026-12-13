@@ -1,8 +1,10 @@
 
 import pytest
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
+    fill_after_mount,
     inject_token,
     pick_apitest_collection,
     pick_project_in_header,
@@ -73,7 +75,7 @@ def test_t414a_reorder_gate_drag_persist_three_way(page, collectors, api_client,
 
         # --- gate honesty: an active filter closes the entry with a named reason
         entry = page.locator('[data-test="apitest-reorder-btn"]')
-        page.locator('[data-test="apitest-request-filter"]').fill(NAMES[0])
+        fill_after_mount(page.locator('[data-test="apitest-request-filter"]'), NAMES[0])
         expect(entry).to_be_disabled()
         entry.hover(force=True)
         tooltip = page.locator(".el-tooltip__popper:visible, .el-popper:visible").filter(has_text="先清空搜索再调序")

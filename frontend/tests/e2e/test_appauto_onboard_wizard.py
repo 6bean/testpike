@@ -8,8 +8,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN, click_after_mount  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE, click_after_mount  # single-source admin origin (slot-aware, lane-safe)
+API = API_BASE
 
 
 def sql(q):
@@ -46,7 +46,7 @@ def test_appauto_onboard_wizard(page, collectors):
     dev_name = f"开通向导E2E机{suffix}"
     pid = None
     try:
-        pid = api.post("/api/v1/projects",
+        pid = api.post("/projects",
                        json={"name": proj_name, "code": f"OBW{suffix}"}).json()["data"]
 
         open_journey_leaf(page, "menu-device-wall", "appauto")
@@ -114,6 +114,6 @@ def test_appauto_onboard_wizard(page, collectors):
         assert_no_errors(collectors, "appauto onboard wizard")
     finally:
         if pid:
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql(f"SELECT count(*) FROM tp_appauto_device WHERE project_id={pid}") == "0"

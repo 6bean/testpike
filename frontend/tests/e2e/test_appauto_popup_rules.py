@@ -7,7 +7,7 @@ import pytest
 from conftest import (
     MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
-    API_ORIGIN,
+    API_BASE,
     BASE_URL,
     api_login,
     assert_no_errors,
@@ -19,7 +19,11 @@ from playwright.sync_api import expect
 # Frame payload reuses the monitor-window fixture byte-for-byte (single source).
 from test_t304_monitor_window import _JPEG_B64
 
-pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("popup-rules")]
+# Shares the vision-rerun serial lane: test_vision_ledger_face_rerun briefly
+# seeds a throwaway global type-3 catalogue row (its faces cannot resolve a
+# model any other way), and this spec's precondition asserts none exists —
+# same xdist group keeps the two legs from overlapping.
+pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
 LEARN_KEY = "ai.appauto.popup-rule-learn"
 VISION_GATE_KEY = "ai.vision.enabled"
@@ -39,7 +43,7 @@ def _cleanup_frames(task_id):
 
 def _mk_failed_task(api, pid, uniq, tag):
     pass
-    cid = api.post("/api/v1/cases", json={
+    cid = api.post("/cases", json={
         "projectId": pid, "title": f"弹窗自学用例{tag}_{uniq}", "precondition": "无",
         "expectedResult": "OK", "priority": 1, "confidence": 2,
         "endType": "mobile", "status": 1, "automationTarget": "app",
@@ -56,11 +60,11 @@ def _mk_failed_task(api, pid, uniq, tag):
 
 def _set_config(api, key, value):
     pass
-    rows = api.get("/api/v1/configs").json()["data"]
+    rows = api.get("/configs").json()["data"]
     hit = [c for c in rows if c["configKey"] == key]
     assert hit, f"配置键缺失（迁移种子未落库？）: {key}"
     cfg = hit[0]
-    r = api.put(f"/api/v1/configs/{cfg['id']}", json={
+    r = api.put(f"/configs/{cfg['id']}", json={
         "configKey": key, "configValue": value,
         "groupName": cfg.get("groupName") or "系统",
         "valueType": cfg.get("valueType") or "int",
@@ -117,12 +121,12 @@ def test_popup_rules_gate_off(page, collectors):
     pass
     page, token = _login(page)
     h = {"Authorization": f"Bearer {token}"}
-    api = httpx.Client(base_url=API_ORIGIN, timeout=30, headers=h)
+    api = httpx.Client(base_url=API_BASE, timeout=30, headers=h)
     uniq = uuid.uuid4().hex[:6]
     pid = None
     tid = None
     try:
-        pid = api.post("/api/v1/projects", json={
+        pid = api.post("/projects", json={
             "name": f"弹窗审批E2E项目{uniq}", "code": f"PR{uniq[:6].upper()}"}).json()["data"]
         tid = _mk_failed_task(api, pid, uniq, "关态")
         _set_config(api, LEARN_KEY, "0")
@@ -146,7 +150,7 @@ def test_popup_rules_gate_off(page, collectors):
     finally:
         _cleanup_frames(tid) if tid else None
         if pid:
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql_query(f"SELECT count(*) FROM tp_appauto_popup_rule WHERE project_id={pid}") == "0"
 
@@ -155,13 +159,13 @@ def test_popup_rules_open_negative_faces_and_approval(page, collectors):
     pass
     page, token = _login(page)
     h = {"Authorization": f"Bearer {token}"}
-    api = httpx.Client(base_url=API_ORIGIN, timeout=30, headers=h)
+    api = httpx.Client(base_url=API_BASE, timeout=30, headers=h)
     uniq = uuid.uuid4().hex[:6]
     pid = None
     tid_frames = tid_noframes = None
     flipped = False
     try:
-        pid = api.post("/api/v1/projects", json={
+        pid = api.post("/projects", json={
             "name": f"弹窗审批E2E项目{uniq}", "code": f"PR{uniq[:6].upper()}"}).json()["data"]
         tid_noframes = _mk_failed_task(api, pid, uniq, "无帧")
         tid_frames = _mk_failed_task(api, pid, uniq, "有帧")
@@ -244,7 +248,7 @@ def test_popup_rules_open_negative_faces_and_approval(page, collectors):
             if t:
                 _cleanup_frames(t)
         if pid:
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql_query(f"SELECT count(*) FROM tp_appauto_popup_rule WHERE project_id={pid}") == "0", \
                 "purge 必须级联清弹窗规则草稿（2d89ede0 修复面）"

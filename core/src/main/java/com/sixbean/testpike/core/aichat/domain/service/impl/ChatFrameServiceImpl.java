@@ -89,10 +89,6 @@ public class ChatFrameServiceImpl implements ChatFrameService {
     private final DedupGate dedupGate;
     /** Reader for the terminal frame's usage payload (shared, stateless). */
     private final ObjectMapper usageReader = new ObjectMapper();
-
-    /** V330 hot-reload key: server-side landing anchor for edit-anchored draft kinds. */
-    private static final String ANCHOR_SERVER_SIDE_KEY = "ai.chat.draft-anchor-server-side.enabled";
-
     /** Live-version reader for stub edit anchors . */
     private final MockStubService mockStubService;
 
@@ -129,22 +125,6 @@ public class ChatFrameServiceImpl implements ChatFrameService {
         this.draftReferenceAssembly = draftReferenceAssembly;
     }
 
-    /**
-     * The V330 anchor switch is factory-on (R32): only an explicit "0" turns
-     * the server-side re-anchor off; a missing row keeps the documented
-     * default. Read fresh per landing — config hot-reload needs no restart.
-     */
-    private boolean serverSideAnchorEnabled() {
-        try {
-            String value = named.queryForObject(
-                    "SELECT config_value FROM tp_sys_config WHERE config_key = :key",
-                    new MapSqlParameterSource("key", ANCHOR_SERVER_SIDE_KEY), String.class);
-            return !"0".equals(value);
-        } catch (org.springframework.dao.DataAccessException unread) {
-            return true;
-        }
-    }
-
     /** Current optimistic version of the row an edit proposal is anchored on (null = gone). */
     private Integer currentAnchorVersion(DraftObjectType objectType, long targetId) {
         try {
@@ -154,7 +134,7 @@ public class ChatFrameServiceImpl implements ChatFrameService {
             // line 6 — this only pins the card-time anchor honestly).
             // PROMPT_TPL_WRITE and PLAN_WRITE are exempt by row review: the
             // dialog only ever emits create proposals for them (no target
-            // row to anchor on), so they stay out of the switch until an
+            // row to anchor on), so they stay outside this reader until an
             // edit emitter exists.
             return switch (objectType) {
                 case REQUIREMENT_WRITE -> requirementService.get(targetId).version();
@@ -497,12 +477,10 @@ public class ChatFrameServiceImpl implements ChatFrameService {
             // Edit-anchored kinds contract ( stage 2, generalized in
             // stage 2; AL batch adds REQUIREMENT_WRITE): the
             // proposal body is mandatory; an edit proposal must carry an
-            // optimistic anchor — unless the V330 server-side anchor switch
-            // is on (factory default), in which case the CURRENT row version
-            // is re-read at landing and overwrites the echoed base_version,
-            // so a stale echo from the model still applies against the live
-            // row instead of being refused by its own age. Switch off = the
-            // echoed anchor is kept exactly as emitted (old behavior).
+            // optimistic anchor is re-derived: the CURRENT row version is
+            // re-read at landing and overwrites the echoed base_version, so a
+            // stale echo from the model still applies against the live row
+            // instead of being refused by its own age.
             boolean editAnchoredKind = objectType == DraftObjectType.CASE_WRITE
                     || objectType == DraftObjectType.REQUIREMENT_WRITE
                     || objectType == DraftObjectType.MOCK_STUB_WRITE
@@ -515,17 +493,13 @@ public class ChatFrameServiceImpl implements ChatFrameService {
                 return null;
             }
             if (editAnchoredKind && targetId > 0) {
-                if (serverSideAnchorEnabled()) {
-                    Integer liveVersion = currentAnchorVersion(objectType, targetId);
-                    if (liveVersion == null) {
-                        log.warn("draft landing skipped messageId={}: anchored row {} gone",
-                                messageId, targetId);
-                        return null;
-                    }
-                    baseVersion = liveVersion;
-                } else if (baseVersion <= 0) {
+                Integer liveVersion = currentAnchorVersion(objectType, targetId);
+                if (liveVersion == null) {
+                    log.warn("draft landing skipped messageId={}: anchored row {} gone",
+                            messageId, targetId);
                     return null;
                 }
+                baseVersion = liveVersion;
             }
             // Tag-dictionary anchor contract : the proposal body
             // is mandatory; rename/merge always name their target tag, a

@@ -66,9 +66,9 @@ class DenialGuidanceFrameTest {
     void afterAttemptFrameNamesPathKeysAndTheHonestConsequence() {
         String consequence = "the rest of this answer is unaffected";
         String frame = DenialGuidanceFrame.switchClosedAfterAttempt(
-                "feature probe", consequence, "ai.ctx.over-budget-heal.enabled");
+                "feature probe", consequence, "ai.doc.merge-similarity-threshold");
         assertTrue(frame.contains(bundleText("frame.settingsPath")), frame);
-        assertTrue(frame.contains("ai.ctx.over-budget-heal.enabled"), frame);
+        assertTrue(frame.contains("ai.doc.merge-similarity-threshold"), frame);
         assertTrue(frame.contains(consequence),
                 "the caller-provided consequence must survive: " + frame);
         assertFalse(frame.contains(bundleText("frame.consequence.zeroModelCalls")),

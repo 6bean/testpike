@@ -83,14 +83,12 @@ class AiGenServiceImplStyleGateWiringTest {
                {"action":"expect","description":"断言跳转首页","target":{"text":"首页"},"value":"首页"}
              ]}""";
 
-    private void stubBase(String gateRaw) {
+    private void stubBase() {
         when(llmRouter.route(PROJECT_ID)).thenReturn(endpoint());
         when(coreGateway.getProject(PROJECT_ID)).thenReturn(
                 new CoreGateway.ProjectBrief(PROJECT_ID, "gate", "zh-CN", 0));
         when(coreGateway.createCase(eq(OPERATOR_ID), any())).thenReturn(
                 Map.of("id", NEW_CASE_ID, "caseNo", "TC-gate-971"));
-        when(coreGateway.getSysConfig(any())).thenAnswer(inv ->
-                "script.style-gate.enabled".equals(inv.getArgument(0)) ? gateRaw : null);
     }
 
     
@@ -112,8 +110,8 @@ class AiGenServiceImplStyleGateWiringTest {
     }
 
     @Test
-    void 开关开_违规产出被点名重生成_次轮过闸落库() {
-        stubBase("1");
+    void violating_codegen_draft_gets_named_retry_feedback_and_second_round_persists() {
+        stubBase();
         stubLlm(STAGE2_VIOLATING, STAGE2_CLEAN);
 
         service.generate(new AiGenMessage(TASK_ID, PROJECT_ID, OPERATOR_ID, 1, "登录需求", null, null));
@@ -127,35 +125,15 @@ class AiGenServiceImplStyleGateWiringTest {
     }
 
     @Test
-    void 开关开_超限仍违规_人话失败零落库() {
-        stubBase("1");
+    void retired_switch_violating_draft_is_refused_with_zero_persistence() {
+        stubBase();
         stubLlm(STAGE2_VIOLATING);
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service.generate(new AiGenMessage(TASK_ID, PROJECT_ID, OPERATOR_ID,
-                        1, "登录需求", null, null)));
-        assertTrue(ex.getMessage().contains("姿势") || ex.getMessage().contains("规范"),
-                "失败提示未含规范点名：" + ex.getMessage());
-        verify(coreGateway, never()).saveScript(anyLong(), any(), any(), anyInt(), anyLong());
-    }
-
-    @Test
-    void 开关缺省_存量行为零变化_违规照常落库() {
-        stubBase(null);
-        stubLlm(STAGE2_VIOLATING);
-
-        service.generate(new AiGenMessage(TASK_ID, PROJECT_ID, OPERATOR_ID, 1, "登录需求", null, null));
-
-        verify(coreGateway).saveScript(eq(NEW_CASE_ID), eq("v2"), any(), eq(1), eq(OPERATOR_ID));
-    }
-
-    @Test
-    void 开关关_零姿势外呼闸读一次即直通() {
-        stubBase("0");
-        stubLlm(STAGE2_VIOLATING);
-
-        service.generate(new AiGenMessage(TASK_ID, PROJECT_ID, OPERATOR_ID, 1, "登录需求", null, null));
-
-        verify(coreGateway).saveScript(eq(NEW_CASE_ID), eq("v2"), any(), eq(1), eq(OPERATOR_ID));
+                        1, "登录需求", null, null))); // no-cjk-keep: zh requirement payload feeds the mocked pipeline
+        assertTrue(ex.getMessage().contains("姿势") || ex.getMessage().contains("规范"), // no-cjk-keep: assertion matches the zh refusal wording
+                "failure hint lost the contract wording: " + ex.getMessage());
+        verify(coreGateway, never()).saveScript(anyLong(), any(), any(), anyInt(), eq(OPERATOR_ID));
     }
 }

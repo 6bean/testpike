@@ -115,14 +115,12 @@ class StepsGenProcessEventRecordingTest {
 
     private final List<String> stage2Prompts = new java.util.ArrayList<>();
 
-    private void stubBase(String gateRaw) {
+    private void stubBase() {
         when(llmRouter.route(PROJECT_ID)).thenReturn(endpoint());
         when(coreGateway.getProject(PROJECT_ID)).thenReturn(
                 new CoreGateway.ProjectBrief(PROJECT_ID, "proc", "zh-CN", 0));
         when(coreGateway.createCase(eq(OPERATOR_ID), any())).thenReturn(
                 Map.of("id", NEW_CASE_ID, "caseNo", "TC-proc-731"));
-        when(coreGateway.getSysConfig(any())).thenAnswer(inv ->
-                "script.style-gate.enabled".equals(inv.getArgument(0)) ? gateRaw : null);
     }
 
     /** Stage-2 outputs served per round (last one sticky); stage-1 always answers the case JSON. */
@@ -159,7 +157,7 @@ class StepsGenProcessEventRecordingTest {
     @Test
     void 收敛落库_step事件两枚_环结束里程碑与脚本落库_键为作业类别与任务号() {
         AiGenServiceImpl service = serviceWithStore();
-        stubBase(null);
+        stubBase();
         stubLlm(STAGE2_CLEAN);
 
         generate(service);
@@ -175,7 +173,7 @@ class StepsGenProcessEventRecordingTest {
     @Test
     void 未完成校验终局_error事件点名未完成核验项_里程碑注明未完成校验_异常照常上抛() {
         AiGenServiceImpl service = serviceWithStore();
-        stubBase("true");
+        stubBase();
         stubLlm(STAGE2_VIOLATING);
 
         assertThrows(ServiceException.class, () -> generate(service));
@@ -205,7 +203,7 @@ class StepsGenProcessEventRecordingTest {
     @Test
     void 旧装配无事件门_照常跑不崩溃_新形状仅经末构造接入() {
         AiGenServiceImpl legacy = newService(null);
-        stubBase(null);
+        stubBase();
         stubLlm(STAGE2_CLEAN);
 
         generate(legacy);

@@ -59,9 +59,6 @@ public class PerfInsightServiceImpl implements PerfInsightService {
     /** Human-readable function label on tp_ai_call_log rows. */
     private static final String FUNCTION_NAME = "压测归因解读";
 
-    /** Governance key: operator-tuned directive head for the read-out leg. */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.perf.insight-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "perf-insight-directives";
 
@@ -144,14 +141,14 @@ public class PerfInsightServiceImpl implements PerfInsightService {
 
     /**
      * Behaviour-kernel head for one read-out call (R40 single source: the
-     * gate → published-row → degrade sequence lives in BehaviorKernelAssembly).
-     * Fresh read per call; a closed gate performs zero template reads; a
-     * failing read degrades to the built-in contract and never takes the
-     * read-out down.
+     * published-row → degrade sequence lives in BehaviorKernelAssembly).
+     * The governance key is retired (R87-B) so the published family row is
+     * consulted on every call with zero config reads; a failing read degrades
+     * to the built-in contract and never takes the read-out down.
      */
     String directivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 PerfInsightPromptTemplate.SYSTEM,
                 "perf read-out behaviour directive template unavailable, falls back to the built-in contract",
                 // One output-language clause per assembly from the shared

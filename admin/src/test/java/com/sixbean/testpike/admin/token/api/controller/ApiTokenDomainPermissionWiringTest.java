@@ -38,12 +38,15 @@ class ApiTokenDomainPermissionWiringTest {
                 "吊销=本人+ADMIN 判定在 core（越权 40301 人话），禁挂 MANAGE 键缩普通用户");
         assertNull(permOf("usage", long.class),
                 "用量统计=本人+ADMIN 代看判定在 core（非属主诚实拒止），禁挂键缩自助面");
+        assertNull(permOf("mcpToolCatalog"),
+                "tool catalog options = self-service form read, ownership and visible-set decided in core; no key binding to shrink the self-service surface");
 
         String[][] exempt = {
                 {"GET", "/api/v1/api-tokens"},
                 {"POST", "/api/v1/api-tokens"},
                 {"DELETE", "/api/v1/api-tokens/7/revoke"},
                 {"GET", "/api/v1/api-tokens/7/usage"},
+                {"GET", "/api/v1/api-tokens/mcp-tool-catalog"},
         };
         for (String[] ep : exempt) {
             assertTrue(PublicEndpointRegistry.isPublic(ep[0], ep[1]),
@@ -59,6 +62,8 @@ class ApiTokenDomainPermissionWiringTest {
                 "方法敏感：/revoke 面只 DELETE");
         assertFalse(PublicEndpointRegistry.isPublic("PUT", "/api/v1/api-tokens"),
                 "方法敏感：集合面只 GET/POST（PUT 不得误豁免）");
+        assertFalse(PublicEndpointRegistry.isPublic("POST", "/api/v1/api-tokens/mcp-tool-catalog"),
+                "method-sensitive: the catalog face is GET only, writes must not ride the exemption entry");
         assertTrue(PublicEndpointRegistry.isPublic("GET", "/api/v1/reports/calibers"),
                 "既有豁免面不受本域接线影响（基线反证）");
     }

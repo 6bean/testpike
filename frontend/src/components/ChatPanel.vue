@@ -543,7 +543,7 @@ import { knowledgeCitationRoute } from '@/composables/sourceAnchorJump'
 import { useWindowedList } from '@/composables/useWindowedList'
 import { useChatComposerPrefs } from '@/composables/useChatComposerPrefs'
 import { ownsOtherSlice } from '@/composables/useChatSessionOwnership'
-import { loadPasteTableConvertSwitch, pasteTableConvertEnabledView, planChatPaste } from '@/composables/chatPasteEnhance'
+import { planChatPaste } from '@/composables/chatPasteEnhance'
 import { chatScrollBudgetMs, loadChatScrollBudget } from '@/composables/chatScrollBudget'
 import {
   COMPOSER_DEFAULT_ROWS,
@@ -577,7 +577,7 @@ import {
   type RefObjectPayload,
 } from '@/api/aiChat'
 import { DOC_ACCEPT } from '@/api/document'
-import { applyFrameToTurn, createAssistantTurn, createUserTurn, isFirstOfDay, type DockTurn, type FlowGuideActionButton, type SourceCitation } from '@/composables/chatDockReducer'
+import { applyFrameToTurn, createAssistantTurn, createUserTurn, isFirstOfDay, resolveStopDoorMessageId, type DockTurn, type FlowGuideActionButton, type SourceCitation } from '@/composables/chatDockReducer'
 import { createRevealPacer, type RevealPacer } from '@/composables/streamReveal'
 import ChatDraftCard from '@/components/ChatDraftCard.vue'
 import ChatDraftGroup from '@/components/ChatDraftGroup.vue'
@@ -1212,12 +1212,10 @@ function gotoExtraction() {
 }
 
 // Paste spectrum : clipboard images ride the attachment door, table
-// clipboard converts to GFM at the caret while the hot-update switch is on,
-// everything else keeps the browser default. Pure routing lives in
-// chatPasteEnhance; this handler only owns the side effects.
-const pasteConvertEnabled = pasteTableConvertEnabledView()
-let pasteOffTipShown = false
-
+// clipboard converts to GFM at the caret unconditionally (the former
+// hot-update switch was retired with the R87-A debt), everything else keeps
+// the browser default. Pure routing lives in chatPasteEnhance; this handler
+// only owns the side effects.
 function onComposerPaste(e: ClipboardEvent) {
   const dt = e.clipboardData
   if (!dt) return
@@ -1228,20 +1226,15 @@ function onComposerPaste(e: ClipboardEvent) {
       if (f) images.push(f)
     }
   }
-  const plan = planChatPaste(
-    { html: dt.getData('text/html'), text: dt.getData('text/plain'), images },
-    pasteConvertEnabled.value,
-  )
+  const plan = planChatPaste({
+    html: dt.getData('text/html'),
+    text: dt.getData('text/plain'),
+    images,
+  })
   attachImageFiles(plan.images)
   if (plan.consumed && plan.insertText != null) {
     e.preventDefault()
     insertAtComposerCaret(plan.insertText)
-    return
-  }
-  // Off-state honesty once per view (R32 pointer shape: page path + key name).
-  if (plan.tableHit && !pasteConvertEnabled.value && !pasteOffTipShown) {
-    pasteOffTipShown = true
-    ElMessage.info(t('layout.chatDock.paste.convertOffTip'))
   }
 }
 
@@ -1615,12 +1608,22 @@ function resume() {
   void startStream({ resumeCursor: handle?.cursor() ?? 0 })
 }
 
-/** Stop reading AND stop the server-side turn once its assistant message id is known. */
+/** Stop reading AND stop the server-side turn: the ledger id is resolved from
+ * the turn itself or the active-turn door, never assumed. */
 async function stopStreaming() {
   const turn = pendingTurn()
-  if (turn?.messageId != null) {
+  // A live turn carries no ledger id until the terminal usage frame names
+  // one, so mid-run the stop door resolves the still-open assistant row
+  // through the active-turn door — closing only the view would freeze the
+  // screen while the run keeps writing (button = fake door).
+  let ledgerId = resolveStopDoorMessageId(turn?.messageId, null)
+  if (ledgerId == null && sessionId.value != null) {
+    const active = await getChatActiveTurn(sessionId.value).catch(() => null)
+    ledgerId = resolveStopDoorMessageId(null, active)
+  }
+  if (ledgerId != null) {
     // The ledger seals the turn as aborted; the partial answer stays on screen.
-    await abortChatMessage(turn.messageId).catch(() => undefined)
+    await abortChatMessage(ledgerId).catch(() => undefined)
   }
   handle?.close()
 }
@@ -2108,7 +2111,6 @@ onMounted(() => {
   bindChatComposerPrefs(composerPrefsBucket())
   composerRows.value = readComposerRows(localStorage, composerPrefsBucket(), composerMaxRows.value)
   void loadHistory()
-  void loadPasteTableConvertSwitch()
   void loadComposerMaxRowsSwitch()
   void loadChatScrollBudget()
   consumeAskPrefill()
@@ -2121,7 +2123,6 @@ watch(() => auth.user?.userId, () => {
   bindChatComposerPrefs(composerPrefsBucket())
   composerRows.value = readComposerRows(localStorage, composerPrefsBucket(), composerMaxRows.value)
   void loadHistory()
-  void loadPasteTableConvertSwitch()
   void loadComposerMaxRowsSwitch()
   void loadChatScrollBudget()
 })

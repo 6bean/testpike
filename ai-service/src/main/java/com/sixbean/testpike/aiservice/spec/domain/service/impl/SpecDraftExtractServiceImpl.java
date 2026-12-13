@@ -57,13 +57,6 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
     
     static final int DEFAULT_MAX_CHUNKS = AiSpecExtractMessage.DEFAULT_MAX_CHUNKS;
 
-    /**
-     * Factory-on governance key for the operator-tuned behaviour-directive
-     * template read (same tri-state semantics as the dialog family: only an
-     * explicit 0/false closes it; a missing row keeps directives on).
-     */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.spec.extract-directives.enabled";
-
     /** Template family of this domain (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "spec-extract-directives";
 
@@ -446,50 +439,39 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
     }
 
     /**
- * Behaviour-kernel head for one extraction run , R40: gate/
- * read/degrade sequence single-sourced in the assembly piece). Reads are
- * fresh per run (uncached, so a template edit lands on the next extraction
- * task); a failing read degrades to the conservative contract and never
- * takes the run down.
+ * Behaviour-kernel head for one extraction run (R87-B retired-key door:
+ * read/degrade sequence single-sourced in the assembly piece, no governance
+ * row decides whether directives ride). Reads are fresh per run (uncached, so
+ * a template edit lands on the next extraction task); a failing read degrades
+ * to the conservative contract and never takes the run down.
  */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHead(
-                coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED),
-                () -> coreGateway.promptTemplateLatestByStatus(TEMPLATE_NAME,
-                        TEMPLATE_DOMAIN, ChatBehaviorDirectives.PUBLISHED_STATUS),
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 buildSystemPrompt() + recallSegment() + granularitySegment(),
-                "行为指令模板读路径不可用，本轮抽取改用内置指令模板", // no-cjk-keep: pre-existing degrade note string, bytes untouched by this change
                 // One output-language clause per assembly from the shared
                 // directive piece: the drafted endpoint titles and descriptions
                 // follow the UI locale the consumer bound from the message
                 // (same door as the sibling gen/mock heads).
+                "behavior-directive template read path unavailable; this extraction "
+                        + "run falls back to the built-in contract",
                 org.springframework.context.i18n.LocaleContextHolder
                         .getLocale().toLanguageTag());
     }
 
-    /**
- * per-domain hot switch for the exhaustive-recall clause block
- * on the spec-contract extraction face (fail-soft ON, read single-
- * sourced in RecallDirectiveSwitch; the published template row owns its
- * own instruction text, the block rides the built-in contract tail).
- */
-    public static final String KEY_RECALL_DIRECTIVE_ENABLED = "ai.spec.recall-directive.enabled";
-
-    /** Recall segment appended to the built-in contract (zero bytes off). */
+    /** Recall segment appended to the built-in contract (always-on door). */
     String recallSegment() {
-        return RecallDirectiveSwitch.segment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
+        return RecallDirectiveSwitch.segmentAlwaysOn();
     }
 
     /**
-     * Output-granularity paragraph on the contract-extraction face, governed by
-     * the same switch as the recall block: the contract face trims the
+     * Output-granularity paragraph on the contract-extraction face, riding the
+     * same always-on door as the recall block: the contract face trims the
      * requirement-specific five-way split and keeps the atomic-criterion and
-     * pending-placeholder guard. Off = zero injected bytes.
+     * pending-placeholder guard.
      */
     String granularitySegment() {
-        return RecallDirectiveSwitch.granularitySegment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+        return RecallDirectiveSwitch.granularitySegmentAlwaysOn(
                 RequirementGranularityContract.Face.CONTRACT);
     }
 

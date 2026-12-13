@@ -19,7 +19,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -52,8 +51,6 @@ class FailureAttributionFamilySeedTest {
 
     @Test
     void publishedFamilyBecomesTheHeadAndCarriesItsVersion() {
-        when(coreGateway.getSysConfig(FailureClassifyServiceImpl.KEY_DIRECTIVES_ENABLED))
-                .thenReturn("1");
         when(coreGateway.promptTemplateLatestByStatus(FAMILY, "vision", 2))
                 .thenReturn(new CoreGateway.PromptTemplateBrief(1L, FAMILY, "vision", 4,
                         "family wording for attribution", 2));
@@ -63,19 +60,7 @@ class FailureAttributionFamilySeedTest {
         assertEquals(VisionPromptFamilyReader.SOURCE_FAMILY, head.source());
         assertEquals("4", head.promptVersion(), "the ledger must pin the family version sent");
         assertTrue(head.head().contains("family wording for attribution"), head.head());
-    }
-
-    @Test
-    void closedRouteReadsNoFamilyAndPinsNoVersion() {
-        when(coreGateway.getSysConfig(FailureClassifyServiceImpl.KEY_DIRECTIVES_ENABLED))
-                .thenReturn("0");
-
-        VisionPromptFamilyReader.ResolvedFamily head = service().resolvePromptFamily();
-
-        assertEquals(VisionPromptFamilyReader.SOURCE_BUILTIN, head.source());
-        assertNull(head.promptVersion(), "a built-in head names no family version");
-        assertTrue(head.head().contains("你是测试执行失败归因助手"), head.head());
-        verify(coreGateway, never()).promptTemplateLatestByStatus(FAMILY, "vision", 2);
+        verify(coreGateway, never()).getSysConfig("ai.classify.directives.enabled");
     }
 
     @Test

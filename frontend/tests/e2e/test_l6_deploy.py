@@ -5,8 +5,17 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors,
-                      mk_tester, add_member, row_cmd, sql_query)
+from conftest import (
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    add_member,
+    assert_no_errors,
+    fill_after_mount,
+    mk_tester,
+    row_cmd,
+    sql_query,
+)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -66,7 +75,7 @@ def test_l6_deploy_record_persist(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="deploy-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="deploy-dialog"]')
         print(f"[GAUGE] deploy-dialog {gauge}")
-        page.locator('[data-test="deploy-version-input"]').fill(f"v2.0.1-{uniq[:6]}")
+        fill_after_mount(page.locator('[data-test="deploy-version-input"]'), f"v2.0.1-{uniq[:6]}")
         page.locator('[data-test="deploy-submit"]').click()
         expect(page.locator(".el-message--success").first).to_contain_text("部署记录已保存", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 

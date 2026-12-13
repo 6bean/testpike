@@ -31,7 +31,8 @@ public class McpToolWriteLandingCodec {
         } catch (Exception e) {
             throw new ServiceException("The drafted content of write channel \"" + domain
                     + "\" could not be parsed at confirmation time and nothing was executed:"
-                    + " re-issue this write in the conversation and confirm the new draft",
+                    + " please re-issue this write in the conversation panel and confirm the"
+                    + " new draft",
                     BizErrorCode.VALIDATION_ERROR)
                     .withMessageKey("mcp.confirm.landing_payload_invalid", domain);
         }

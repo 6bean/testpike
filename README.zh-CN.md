@@ -227,6 +227,19 @@ bash installkit/install.sh --scenario=first
 
 ## 快速开始
 
+### 0. 最快路径：直接用已发布的镜像（无需编译）
+
+每个服务都已发布为容器镜像，首次运行不需要 JDK、Node 或 Maven：
+
+```bash
+cp .env.example .env
+TP_IMAGE_PREFIX=ghcr.io/6bean/testpike TP_IMAGE_TAG=latest \
+  docker compose --profile app up -d
+```
+
+随后打开 `http://localhost:18080`，用 `.env` 里的 `ADMIN_INIT_PASSWORD` 以 `admin` 登录。
+需要改代码时再走第 1–3 节的源码构建路径。
+
 ### 1. 基础设施（Docker）
 
 ```bash

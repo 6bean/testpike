@@ -19,8 +19,14 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("report-plane")]
 
-from conftest import (BASE_URL, assert_no_errors, purge_project_child_rows,
-                     sql_query, MOUNT_BUDGET_MS)
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    purge_project_child_rows,
+    sql_query,
+)
 from test_t365b_mock_ai_drafting import _mk_project
 
 BADGE = '[data-test="report-export-following"]'
@@ -71,7 +77,7 @@ def test_report_export_follow_badge_progression_and_self_stop(logged_in, api_cli
         expect(page.locator(PANEL)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- file one real async export through the dropdown ----
-        page.locator('[data-test="report-export-dropdown"]').click()
+        click_after_mount(page.locator('[data-test="report-export-dropdown"]'))
         page.locator('.el-dropdown-menu__item').filter(has_text=EXEC_TYPE_LABEL).click()
         task_id = None
         try:

@@ -25,8 +25,7 @@ public interface UpgradePlanService {
 
     /** PREVIEW→RUNNING (CAS; other states reject in plain words). A plan that
      * declared production scope additionally needs a maintenance window and a
-     * second-person review while dual review is strict (decision E; the switch
-     * off keeps the old behaviour untouched). */
+     * second-person review; both checks are always enforced. */
     UpgradePlanInfo start(long planId);
 
     /**

@@ -13,7 +13,7 @@ import java.util.List;
  * @param projectId owning project
  * @param requirementText requirement line original text
  * @param priority 0=P0 1=P1 2=P2
- * @param expansionEnabled K8 switch state at enumeration time
+ * @param expansionEnabled whether expansion ran at enumeration time (false = legacy row)
  * @param scenarios surviving scenario items
  * @param residualClaims disputes still open when the ring stopped
  * @param roundsUsed deliberation rounds actually run

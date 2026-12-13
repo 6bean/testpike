@@ -422,8 +422,7 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
         // : everything leaving the platform toward an external MCP server
         // runs through the shared outbound gate (single source, fail-closed —
         // a masking failure refuses this round instead of sending raw data).
-        McpOutboundDesensitizeGate outboundGate = McpOutboundDesensitizeGate.fromRawValue(
-                configReader.getString(McpOutboundDesensitizeGate.ENFORCE_KEY, null));
+        McpOutboundDesensitizeGate outboundGate = new McpOutboundDesensitizeGate();
         try {
             arguments = outboundGate.prepareNode(arguments, objectMapper);
         } catch (RuntimeException e) {

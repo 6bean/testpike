@@ -545,7 +545,7 @@ class AiGenServiceImplTest {
 
     
     @Test
-    void generate_stage2Prompt诚实标注键关零注入() {
+    void generate_stage2PromptResidualFalseRowNeverReverts() {
         stubStage1Stage2();
         when(coreGateway.getSysConfig("ai.gen.no-truth-honest-mark.enabled"))
                 .thenReturn("false");
@@ -553,8 +553,8 @@ class AiGenServiceImplTest {
         service.generate(message(1, null, null));
 
         String userPrompt = captureStage2UserPrompt();
-        assertTrue(!userPrompt.contains("无据诚实标注纪律"),
-                "关态提示词不得注入诚实标注条款段: " + userPrompt);
+        assertTrue(userPrompt.contains("无据诚实标注纪律"), // no-cjk-keep: prompt clause anchor
+                "a residual off row must not restore the legacy prompt shape: " + userPrompt);
     }
 
 
@@ -568,8 +568,16 @@ class AiGenServiceImplTest {
         assertTrue(userPrompt.contains("console.assert"), "须含 console.assert 动作: " + userPrompt);
         assertTrue(userPrompt.contains("net.assert"), "须含 net.assert 动作: " + userPrompt);
         assertTrue(userPrompt.contains("http.request"), "须含 http.request 动作: " + userPrompt);
-        assertFalse(userPrompt.contains("sql.assert"), "闸关禁产 sql.assert: " + userPrompt);
-        assertFalse(userPrompt.contains("sql.query"), "闸关禁产 sql.query: " + userPrompt);
+        // Since the stage-2 prompt-segment rework the gate-closed prompt carries
+        // a general assertion-coverage line that names sql.assert among the
+        // assertion families; the gate-closed prohibition is about the SQL
+        // action whitelist suffix and the mapping segments, not that mention.
+        assertFalse(userPrompt.contains("/sql.assert/sql.query"),
+                "the off-gate whitelist must not carry the sql action suffix: " + userPrompt);
+        assertFalse(userPrompt.contains("sql.assert + retry"),
+                "the off-gate prompt must not map writes onto sql.assert: " + userPrompt);
+        assertFalse(userPrompt.contains("sql.query + saveAs"),
+                "the off-gate prompt must not map setup fetch onto sql.query: " + userPrompt);
         assertTrue(userPrompt.contains("sql.exec") && userPrompt.contains("禁"),
                 "sql.exec AI 禁自动产规则须恒在: " + userPrompt);
         assertTrue(userPrompt.contains("人工"), "闸关须给人工通道指令: " + userPrompt);

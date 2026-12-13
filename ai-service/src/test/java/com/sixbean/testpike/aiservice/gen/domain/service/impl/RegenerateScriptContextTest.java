@@ -2,7 +2,6 @@ package com.sixbean.testpike.aiservice.gen.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.gen.api.dto.GeneratedCase;
 import com.sixbean.testpike.aiservice.gen.domain.component.FidelityGate;
-import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
@@ -64,8 +63,6 @@ class RegenerateScriptContextTest {
     @BeforeEach
     void wireInfrastructure() {
         when(llmRouter.route(PROJECT_ID)).thenReturn(GenWiringHarness.ENDPOINT);
-        // structured-output gate off: prompt capture stays on the legacy shape
-        when(coreGateway.getSysConfig(GenStructuredOutput.GATE_KEY)).thenReturn("0");
         when(coreGateway.getCase(CASE_ID)).thenReturn(caseRow());
         when(llmChain.chatHandle(any(), eq(PROJECT_ID), any(LlmFallbackNotice.class)))
                 .thenAnswer(inv -> {

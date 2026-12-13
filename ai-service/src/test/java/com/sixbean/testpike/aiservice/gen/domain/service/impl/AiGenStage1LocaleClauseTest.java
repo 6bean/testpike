@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * Output-language clause seam for the main generation head: the stage-1
@@ -27,10 +26,9 @@ class AiGenStage1LocaleClauseTest {
             new ObjectMapper(), null, null, null, null, null, null);
 
     private String headBoundTo(String localeTag, String businessLang) {
-        // Governance key closed = built-in contract head, so this suite pins
-        // only the clause behaviour without template rows.
-        when(coreGateway.getSysConfig(AiGenServiceImpl.KEY_STAGE1_DIRECTIVES_ENABLED))
-                .thenReturn("0");
+        // The governance key is retired (R87-B): the mocked gateway returns no
+        // published row, so the always-on door lands on the built-in contract
+        // head and this suite pins only the clause behaviour.
         return LocaleClauseProbe.headBoundTo(localeTag,
                 () -> service.stage1DirectivesHead(businessLang));
     }

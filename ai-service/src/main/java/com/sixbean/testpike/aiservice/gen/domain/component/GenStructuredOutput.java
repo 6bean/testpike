@@ -2,7 +2,6 @@ package com.sixbean.testpike.aiservice.gen.domain.component;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatResponseFormat;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
@@ -11,10 +10,12 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>Stage 1 (case draft) and stage 2 (action JSON v2) ride provider-side
- * schema-constrained decoding when BOTH gates pass: the hot-update K8 switch
- * {@code ai.gen.structured-output.enabled} (factory ON, absent row = on) and
- * the per-model capability row flag ({@code structured_output}; absent column
- * in an older core payload = capable). The goal is format-level re-rolls
+ * schema-constrained decoding whenever the per-model capability row flag
+ * ({@code structured_output}; absent column in an older core payload =
+ * capable) allows it. The former hot door switch
+ * {@code ai.gen.structured-output.enabled} was retired (R87-C): its off shape
+ * let malformed model answers parse into half-filled cases instead of failing
+ * loudly, so the capability row is the single remaining lever. The goal is format-level re-rolls
  * trending to zero — the schemas below describe the OUTPUT SHAPE only; all
  * semantic rules stay owned by the existing validators (CaseJsonParser,
  * SelfCheckValidator, ActionJsonValidator ring checks), never a second rule
@@ -24,9 +25,6 @@ import org.slf4j.LoggerFactory;
  * the legacy parse-and-revise path continues from that point with zero drift.
  */
 public final class GenStructuredOutput {
-
-    /** K8 hot-update switch; read per call, absent row = factory ON (R32). */
-    public static final String GATE_KEY = "ai.gen.structured-output.enabled";
 
     /** Stage 1 output contract name carried on the wire. */
     public static final String CASE_CONTRACT = "testpike_case_draft_v1";
@@ -109,28 +107,15 @@ public final class GenStructuredOutput {
     private GenStructuredOutput() {
     }
 
-    /** Hot gate: K8 row absent or unparsable = factory ON (AI features ship enabled). */
-    public static boolean gateOn(CoreGateway coreGateway) {
-        String raw = coreGateway.getSysConfig(GATE_KEY);
-        if (raw == null) {
-            return true;
-        }
-        try {
-            return Integer.parseInt(raw.trim()) != 0;
-        } catch (NumberFormatException malformed) {
-            log.warn("K8 switch {} value unparsable raw={}, treating as the shipped default (on)", GATE_KEY, raw);
-            return true;
-        }
-    }
-
     /**
-     * Attach the schema-constrained response format when both gates pass;
-     * otherwise hand back the request untouched (legacy shape byte-identical).
+     * Attach the schema-constrained response format when the endpoint row is
+     * capable; otherwise hand back the request untouched (legacy shape
+     * byte-identical).
      */
     public static ChatCompletionRequest decorate(ChatCompletionRequest request,
-                                                 LlmEndpointConfig primary, boolean gateOn,
+                                                 LlmEndpointConfig primary,
                                                  String contract) {
-        if (!gateOn || !primary.structuredOutputEnabled()) {
+        if (!primary.structuredOutputEnabled()) {
             return request;
         }
         return request.withResponseFormat(

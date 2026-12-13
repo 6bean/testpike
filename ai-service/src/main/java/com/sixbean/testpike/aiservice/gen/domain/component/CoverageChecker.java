@@ -1,7 +1,6 @@
 package com.sixbean.testpike.aiservice.gen.domain.component;
 
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
-import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigDoubles;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.slf4j.Logger;
@@ -13,12 +12,11 @@ import java.util.List;
 /**
  * <p> delivers that semantic upgrade: with the
  * {@link SemanticMatcher} wired, each criterion is reconciled against the
- * case aggregate text by embedding cosine (hot keys
- * {@code ai.gen.coverage-semantic.enabled} — factory on — and
- * {@code ai.gen.coverage-semantic-threshold}, both read fresh per check).
+ * case aggregate text by embedding cosine (hot key
+ * {@code ai.gen.coverage-semantic-threshold}, read fresh per check).
  * The fragment rule stays the degraded shape: when the embedding chain fails
  * the WHOLE check falls back to it with one WARN naming the task (zero
- * drift, generation never blocks on the reconcile), and the off switch or a
+ * drift, generation never blocks on the reconcile), and a
  * null collaborator reproduces the M1 verdict exactly.
  *
  */
@@ -28,9 +26,6 @@ public class CoverageChecker {
 
     
     private static final int KEYWORD_LEN = 6;
-
-    /** K8 hot key: semantic reconciliation master switch (factory on). */
-    static final String SEMANTIC_ENABLED_KEY = "ai.gen.coverage-semantic.enabled";
 
     /** K8 hot key: cosine verdict line, seeded 0.82, accepted 0.5..0.99.
      *  Public: the rule ledger reconciles with this SAME floor (one line,
@@ -71,8 +66,7 @@ public class CoverageChecker {
         if (criteria.isEmpty()) {
             return new CoverageResult(true, true, 0, List.of());
         }
-        if (semanticMatcher != null && coreGateway != null
-                && SysConfigBooleans.parse(coreGateway.getSysConfig(SEMANTIC_ENABLED_KEY), true)) {
+        if (semanticMatcher != null && coreGateway != null) {
             double threshold = SysConfigDoubles.parse(
                     coreGateway.getSysConfig(SEMANTIC_THRESHOLD_KEY),
                     DEFAULT_THRESHOLD, THRESHOLD_MIN, THRESHOLD_MAX);

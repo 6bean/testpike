@@ -2,11 +2,14 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (MOUNT_BUDGET_MS, DEMO_BASE_URL, 
+from conftest import (
+    MOUNT_BUDGET_MS,
+    DEMO_BASE_URL,
     BASE_URL,
     FIXTURE_LOGIN_REQ,
     ai_generate_api,
     assert_no_errors,
+    click_after_mount,
     save_script_params,
     trial_run_api,
     wait_case_status,
@@ -81,7 +84,7 @@ def test_j5_case_exec_history(logged_in, api_client, collectors, uniq):
     if sp["fail_mode"] == "dead-url":
         shot = rows.nth(1).locator('[data-test="history-screenshot"]').first
         expect(shot).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        shot.click()
+        click_after_mount(shot)
         expect(page.locator(".el-image-viewer__wrapper")).to_be_visible(timeout=5000)
         page.keyboard.press("Escape")
         expect(page.locator(".el-image-viewer__wrapper")).to_have_count(0, timeout=5000)

@@ -5,6 +5,7 @@ import time
 from playwright.sync_api import expect
 
 from conftest import (
+    click_after_mount,
     MOUNT_BUDGET_MS,
     BASE_URL,
     api_login,  # noqa: F401  (kept for parity with explore specs)
@@ -58,7 +59,7 @@ def test_explore_login_state_journey(logged_in, api_client, collectors, uniq):
         pick_project_in_header(page, project_name)
         page.goto(f"{BASE_URL}/#/explore", wait_until="domcontentloaded")
         expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="explore-create"]').click()
+        click_after_mount(page.locator('[data-test="explore-create"]'))
         dialog = page.locator('[data-test="explore-create-dialog"]')
         expect(dialog).to_be_visible()
         # first kind option = web (shape that owns the login-state dropdown)

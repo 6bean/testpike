@@ -126,4 +126,32 @@ class BehaviorKernelAssemblyTest {
         assertTrue(head.contains("template body clause"));
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head));
     }
+
+    /** R87-B retired-gate door: a domain whose governance switch no longer
+     *  exists always consults the published row — "gate closed" is no longer
+     *  a reachable shape, so the template read must happen unconditionally. */
+    @Test
+    void retiredGateDoorAlwaysConsultsPublishedRow() {
+        boolean[] consulted = {false};
+        String head = BehaviorKernelAssembly.assembleHeadAlwaysOn(() -> {
+            consulted[0] = true;
+            return rowWith("retired-gate published body");
+        }, FALLBACK, "retired gate degrade prefix");
+        assertTrue(consulted[0], "without a governance switch the template row is always read");
+        assertTrue(head.contains("retired-gate published body"),
+                "the published row stays the single head source");
+        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head));
+    }
+
+    /** R87-B retired-gate door: the honest-degradation shapes that survive
+     *  the switch removal (read failure) still land on the conservative
+     *  contract with the invariant appended exactly once. */
+    @Test
+    void retiredGateDoorDegradesToContractOnReadFailure() {
+        String head = BehaviorKernelAssembly.assembleHeadAlwaysOn(() -> {
+            throw new IllegalStateException("template endpoint unreachable");
+        }, FALLBACK, "retired gate degrade prefix");
+        assertTrue(head.contains(FALLBACK), "degraded head keeps the conservative contract");
+        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head));
+    }
 }

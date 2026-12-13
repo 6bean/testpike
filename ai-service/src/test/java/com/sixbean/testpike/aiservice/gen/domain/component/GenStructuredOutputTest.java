@@ -13,15 +13,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * contract: structured-output attachment is dual-form. Capable + gate
- * on → the wire request carries a json_schema response_format block; anything
- * else (gate off, row opt-out, column-less legacy with gate explicitly off) →
- * the request serializes byte-identically to the legacy shape, and the refusal
- * degrade path strips the block again without touching anything else.
+ * contract: structured-output attachment rides the per-model capability
+ * row only (the hot door switch retired, R87-C): a capable (or absent) row →
+ * the wire request carries a json_schema response_format block; the row
+ * opt-out → the request serializes byte-identically to the legacy shape, and
+ * the refusal degrade path strips the block again without touching anything
+ * else.
  */
 class GenStructuredOutputTest {
 
@@ -39,9 +39,9 @@ class GenStructuredOutputTest {
     }
 
     @Test
-    void attachesJsonSchemaBlockWhenGateOnAndEndpointCapable() throws Exception {
+    void attachesJsonSchemaBlockWhenEndpointCapable() throws Exception {
         ChatCompletionRequest shaped = GenStructuredOutput.decorate(baseRequest(),
-                endpoint(null), true, GenStructuredOutput.CASE_CONTRACT);
+                endpoint(null), GenStructuredOutput.CASE_CONTRACT);
         JsonNode wire = mapper.readTree(mapper.writeValueAsString(shaped));
         JsonNode format = wire.path("response_format");
         assertEquals("json_schema", format.path("type").asText());
@@ -52,29 +52,17 @@ class GenStructuredOutputTest {
     }
 
     @Test
-    void gateOffKeepsLegacyShapeByteIdentical() throws Exception {
-        String legacyWire = mapper.writeValueAsString(baseRequest());
-        ChatCompletionRequest base = baseRequest();
-        assertSame(base, GenStructuredOutput.decorate(base,
-                endpoint(Boolean.TRUE), false, GenStructuredOutput.CASE_CONTRACT));
-        ChatCompletionRequest shaped = GenStructuredOutput.decorate(baseRequest(),
-                endpoint(Boolean.TRUE), false, GenStructuredOutput.CASE_CONTRACT);
-        assertEquals(legacyWire, mapper.writeValueAsString(shaped));
-        assertNull(shaped.responseFormat());
-    }
-
-    @Test
     void rowOptOutKeepsLegacyShapeByteIdentical() throws Exception {
         String legacyWire = mapper.writeValueAsString(baseRequest());
         ChatCompletionRequest shaped = GenStructuredOutput.decorate(baseRequest(),
-                endpoint(Boolean.FALSE), true, GenStructuredOutput.SCRIPT_CONTRACT);
+                endpoint(Boolean.FALSE), GenStructuredOutput.SCRIPT_CONTRACT);
         assertEquals(legacyWire, mapper.writeValueAsString(shaped));
     }
 
     @Test
     void refusalDegradeStripsOnlyTheFormatBlock() throws Exception {
         ChatCompletionRequest shaped = GenStructuredOutput.decorate(baseRequest(),
-                endpoint(null), true, GenStructuredOutput.SCRIPT_CONTRACT);
+                endpoint(null), GenStructuredOutput.SCRIPT_CONTRACT);
         ChatCompletionRequest stripped = GenStructuredOutput.strip(shaped);
         assertNotNull(shaped.responseFormat());
         assertNull(stripped.responseFormat());

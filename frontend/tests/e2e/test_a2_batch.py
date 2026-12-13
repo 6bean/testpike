@@ -7,7 +7,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, assert_detail_opened, API_BASE, BASE_URL, ADMIN_USERNAME, ADMIN_PASSWORD, MOUNT_BUDGET_MS, _env_int
+from conftest import assert_no_errors, assert_detail_opened, API_BASE, BASE_URL, ADMIN_USERNAME, ADMIN_PASSWORD, MOUNT_BUDGET_MS, _env_int, fill_after_mount
 from ai_gen_page_shared import open_ai_gen_page, select_project_via_header
 
 # Batch submit first raises the server-side scenario enumeration (flow landed
@@ -204,7 +204,7 @@ def test_a2_batch_validation(logged_in, api_client, collectors, uniq):
 
     expect(submit).to_be_disabled()
 
-    page.locator('[data-test="ai-gen-batch-input-0"]').fill(f"批量校验需求_{uniq}")
+    fill_after_mount(page.locator('[data-test="ai-gen-batch-input-0"]'), f"批量校验需求_{uniq}")  # no-cjk-keep: on-screen Chinese label is the locator target
     expect(submit).to_be_enabled()
     page.locator('[data-test="ai-gen-batch-add"]').click()
     expect(page.locator('[data-test="ai-gen-batch-count"]')).to_contain_text("1/500")

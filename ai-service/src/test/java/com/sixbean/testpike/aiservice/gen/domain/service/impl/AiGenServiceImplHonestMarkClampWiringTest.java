@@ -2,7 +2,6 @@ package com.sixbean.testpike.aiservice.gen.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.gen.domain.component.ConfidenceMeasurer;
 import com.sixbean.testpike.aiservice.gen.domain.component.FidelityGate;
-import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
@@ -30,12 +29,10 @@ import static org.mockito.Mockito.when;
 /**
  * Honest-mark confidence clamp suite : when the draft
  * admits steps without truth backing — an evidenceless URL / locator /
- * can never claim the top level while the marking rule is on. The rule
- * reads the SAME dual keys as the audit and prompt sites (master
- * {@code ai.gen.fidelity-gate.enabled} + {@code ai.gen.no-truth-honest-mark
- * .enabled}, factory on); both sides off keep the legacy byte-for-byte
- * shape (R32). A mark on a step without any claim is not a signal — the
- * honest absence must not be punished.
+ * can never claim the top level. The marking discipline ships
+ * unconditional since the R87-C retirement (V918): a residual config row
+ * can no longer restore the legacy shape. A mark on a step without any
+ * claim is not a signal — the honest absence must not be punished.
  * <p>L2 stance: mock CoreGateway/Llm chain (infrastructure only); parser,
  * FidelityGate and ConfidenceMeasurer are the real components.
  */
@@ -47,14 +44,14 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     private static final long REQUIREMENT_ID = 7L;
     private static final long NEW_CASE_ID = 68411L;
 
-    private static final String SIGNALS_KEY = "ai.gen.confidence-signals.enabled";
-
     private final CoreGateway coreGateway = GenWiringHarness.mockCoreGateway();
     private final LlmFallbackChain llmChain = GenWiringHarness.mockLlmChain();
     private final ProjectLlmRouter llmRouter = GenWiringHarness.mockLlmRouter();
 
+    // measurer slot left empty on purpose: the clamp must be judged alone,
+    // independent of the now-unconditional measured-confidence composite.
     private final AiGenServiceImpl service = GenWiringHarness.assemble(
-            coreGateway, llmChain, llmRouter, new FidelityGate(), new ConfidenceMeasurer());
+            coreGateway, llmChain, llmRouter, new FidelityGate(), null);
 
     private final ArrayList<String> stage1Prompts = new ArrayList<>();
 
@@ -89,17 +86,11 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     }
 
     private static Map<String, String> baseRows() {
-        Map<String, String> rows = new HashMap<>();
-        rows.put(GenStructuredOutput.GATE_KEY, "0");
-        rows.put(DeliberationLoop.GOVERNANCE_KEY, null);
-        return rows;
+        return GenWiringHarness.baseRows();
     }
 
-    @SuppressWarnings("unchecked")
     private int persistedConfidence() {
-        ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(coreGateway).createCase(eq(OPERATOR_ID), captor.capture());
-        return (int) captor.getValue().get("confidence");
+        return GenWiringHarness.persistedConfidence(coreGateway, OPERATOR_ID);
     }
 
     private AiGenMessage message() {
@@ -110,7 +101,6 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     @Test
     void honestMarkedClaimStepClampsTopSelfReportToLevel2() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false"); // isolate the clamp from the measured composite
         stubRouting(rows);
         GenWiringHarness.stubStage1Drafts(llmChain, PROJECT_ID, stage1Prompts, MARKED_DRAFT);
 
@@ -121,23 +111,21 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     }
 
     @Test
-    void ruleOffKeepsLegacyShapeByteForByte() {
+    void retiredKeyFalseRowStillClampsStageOne() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false");
-        rows.put(AiGenServiceImpl.NO_TRUTH_HONEST_MARK_KEY, "false");
+        rows.put("ai.gen.no-truth-honest-mark.enabled", "false");
         stubRouting(rows);
         GenWiringHarness.stubStage1Drafts(llmChain, PROJECT_ID, stage1Prompts, MARKED_DRAFT);
 
         service.generate(message());
 
-        assertEquals(1, persistedConfidence(),
-                "rule off: no clamp may fire, the self-report persists untouched (R32)");
+        assertEquals(2, persistedConfidence(),
+                "a retired switch row must not restore the legacy un-clamped shape");
     }
 
     @Test
     void strayMarkWithoutClaimIsNotASignal() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false");
         stubRouting(rows);
         GenWiringHarness.stubStage1Drafts(llmChain, PROJECT_ID, stage1Prompts, STRAY_MARK_DRAFT);
 
@@ -190,7 +178,6 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     @Test
     void stage2MarkedScriptRaisesTheSavedCaseToLevel2() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false"); // isolate the clamp from the measured composite
         stubRouting(rows);
         GenWiringHarness.stubStageFlow(llmChain, PROJECT_ID, stage1Prompts,
                 new String[] {CLEAN_STAGE1_DRAFT}, STAGE2_MARKED_SCRIPT);
@@ -203,7 +190,6 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     @Test
     void stage2WithoutClaimsNeverTouchesTheClampDoor() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false");
         stubRouting(rows);
         GenWiringHarness.stubStageFlow(llmChain, PROJECT_ID, stage1Prompts,
                 new String[] {CLEAN_STAGE1_DRAFT}, STAGE2_NO_CLAIM_SCRIPT);
@@ -215,25 +201,23 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     }
 
     @Test
-    void ruleOffKeepsStage2ShapeByteForByteNoDoor() {
+    void retiredKeyFalseRowStillDrivesStage2ClampDoor() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false");
-        rows.put(AiGenServiceImpl.NO_TRUTH_HONEST_MARK_KEY, "false");
+        rows.put("ai.gen.no-truth-honest-mark.enabled", "false");
         stubRouting(rows);
         GenWiringHarness.stubStageFlow(llmChain, PROJECT_ID, stage1Prompts,
                 new String[] {CLEAN_STAGE1_DRAFT}, STAGE2_MARKED_SCRIPT);
 
         service.generate(message());
 
-        verify(coreGateway, never()).clampCaseConfidence(anyLong(), anyInt(), anyLong());
+        verify(coreGateway).clampCaseConfidence(NEW_CASE_ID, 2, OPERATOR_ID);
         assertEquals(1, persistedConfidence(),
-                "rule off: the marked script persists the self-report untouched (R32)");
+                "the door is the persisted-side clamp; stage-1 self-report stays 1");
     }
 
     @Test
     void caseAlreadyBelowTopLevelIsNeverRewritten() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false");
         stubRouting(rows);
         GenWiringHarness.stubStageFlow(llmChain, PROJECT_ID, stage1Prompts,
                 new String[] {CLEAN_STAGE1_DRAFT.replace("\"confidence\":1", "\"confidence\":2")},
@@ -247,7 +231,6 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     @Test
     void clampDoorRejectionNeverBlocksGeneration() {
         Map<String, String> rows = baseRows();
-        rows.put(SIGNALS_KEY, "false");
         stubRouting(rows);
         doThrow(new ServiceException("optimistic lock rejected"))
                 .when(coreGateway).clampCaseConfidence(anyLong(), anyInt(), anyLong());

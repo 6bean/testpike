@@ -361,32 +361,6 @@ class ConfigServiceTest {
         assertEquals("false", configService.getValue("ai.doc.extract-stream.enabled", "true"));
     }
 
-    // ---- Chapter-aligned grouping switch : write side accepts the
-    // bool face only; garbage rejected with a 400 naming true/false. ----
-    @Test
-    void chapterAlignedGrouping_rejectsNonBoolAndRoundTrips() {
-        for (String bad : List.of("yes", "1", "开")) {
-            ServiceException ex = assertThrows(ServiceException.class, () ->
-                    configService.create(1L, new ConfigInput(
-                            "ai.doc.chapter-aligned-grouping.enabled", bad,
-                            "系统", "bool", 0, "章节对齐分组开关")),
-                    "非法布尔值应拒: " + bad);
-            assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-            assertTrue(ex.getMessage().contains("true/false"),
-                    "报错须点名允许取值: " + ex.getMessage());
-        }
-        ConfigInfo created = configService.create(1L, new ConfigInput(
-                "ai.doc.chapter-aligned-grouping.enabled", "true",
-                "系统", "bool", 0, "章节对齐分组开关"));
-        assertEquals("true", configService.getValue(
-                "ai.doc.chapter-aligned-grouping.enabled", "false"));
-        configService.update(1L, created.id(), new ConfigInput(
-                "ai.doc.chapter-aligned-grouping.enabled", "false",
-                "系统", "bool", 0, "章节对齐分组开关"));
-        assertEquals("false", configService.getValue(
-                "ai.doc.chapter-aligned-grouping.enabled", "true"));
-    }
-
     // ---- Group-summary cache switch (moved to the ai.doc.summary-* family,
     // ships ON): garbage values rejected with a 400 naming true/false ----
     @Test
@@ -1027,15 +1001,6 @@ class ConfigServiceTest {
         assertAiScriptRejected("ai.chat.exec-enabled", "bool", "yes", null);
         assertAiScriptRejected("ai.chat.exec-enabled", "bool", "1", null);
         assertAiScriptBoundaryAccepted("ai.chat.exec-enabled", "bool", "true", "false");
-    }
-
-    @Test
-    void aiChatPasteTableConvertKey_仅bool放行() {
-        // Same bool face as the group master switch: typed 0/1 or prose is
-        // refused with the true/false wording; both legal values persist hot.
-        assertAiScriptRejected("ai.chat.paste-table-convert.enabled", "bool", "yes", null);
-        assertAiScriptRejected("ai.chat.paste-table-convert.enabled", "bool", "0", null);
-        assertAiScriptBoundaryAccepted("ai.chat.paste-table-convert.enabled", "bool", "true", "false");
     }
 
     // ---- AO grounding config keys (V298): ai.chat.grounding.* write side ----

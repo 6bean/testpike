@@ -10,6 +10,7 @@ from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header cont
 from conftest import (
     BASE_URL,
     assert_no_errors,
+    click_after_mount,
     nav_to,
     sql_query,
 )
@@ -75,7 +76,7 @@ def test_t372_attribution_drawer_three_faces(logged_in, collectors, api_client, 
     pick_apitest_collection(page, f"归因集合{uniq}")
 
     # ── Act: open the run drawer (collection card entry) ──────────────────────
-    page.locator('[data-test="apitest-runset-history-btn"]').click()
+    click_after_mount(page.locator('[data-test="apitest-runset-history-btn"]'))
     expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 

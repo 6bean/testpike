@@ -50,8 +50,6 @@ public class CredentialTestServiceImpl implements CredentialTestService {
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String TIMEOUT_KEY = "credential.test.timeout-ms";
     private static final int TIMEOUT_DEFAULT_MS = 10000;
-    /** Hot knob : degrade a 200 login-shell answer to UNKNOWN. */
-    static final String FINGERPRINT_KEY = "credential.test.login-fingerprint.enabled";
 
     private final CredentialService credentialService;
     private final ProbeTrailRecorder trail;
@@ -208,10 +206,9 @@ public class CredentialTestServiceImpl implements CredentialTestService {
 
         String location = result.firstHeader("Location");
         Verdict verdict = trail.responseStepAndVerdict(token, ref, result);
-        String fingerprintRaw = configService.getValue(FINGERPRINT_KEY, "true").strip();
-        boolean fingerprintOn = !"0".equals(fingerprintRaw)
-                && !"false".equalsIgnoreCase(fingerprintRaw);
-        boolean loginShell = verdict == Verdict.VALID && fingerprintOn
+        // Always on after the R87-C key retirement: a 200 whose body is a
+        // sign-in page degrades to UNKNOWN instead of reading as a pass.
+        boolean loginShell = verdict == Verdict.VALID
                 && ProbeExchangeRunner.looksLikeLoginShell(decodeHeadline(result));
         CredentialTestGrade grade = switch (verdict) {
             case EXPIRED -> CredentialTestGrade.EXPIRED;

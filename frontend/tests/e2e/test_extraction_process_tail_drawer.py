@@ -14,8 +14,10 @@ drawer frozen. Spectrum pins, in one real browser session against real doors
 * an error event is always reachable through the red anchor chip;
 * a broken stream wire degrades to the cursor-window poll inside the shared
  client and the ledger keeps growing (seen frames ∪ cursor continuation);
-* worst-scale fixture (120 rows, cap 500) renders with hard counts — every
- assertion below is unconditional (iron law 5d: no if-count wrappers).
+* worst-scale fixture (120 rows) replays through the sliding tail window:
+  bounded DOM window, pinned to the newest frame (windowed contract, 12-12
+  defect fix). Every assertion below is unconditional (iron law 5d: no
+  if-count wrappers).
 
 Seeding is SQL-only (status=3 + run token + append-only event rows) so no real
 LLM run is burned; the browser rides the real endpoints either way (L5 with
@@ -26,10 +28,12 @@ a zero-residue check (R37: shipped tables are never truncated).
 import uuid
 
 import pytest
-from conftest import ADMIN_PASSWORD, api_login, assert_no_errors, MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, assert_no_errors
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
-from test_extraction_preview_review_gap import _wait_parsed  # noqa: F401  (shared parse warm-up)
+from test_extraction_preview_review_gap import (
+    _wait_parsed,  # noqa: F401  (shared parse warm-up)
+)
 from test_f2_extraction import (
     doc_page,
     make_project,
@@ -113,23 +117,43 @@ def test_extraction_process_tail_drawer(page, collectors, api_client, uniq, _har
         expect(dialog.locator('[data-test^="task-tail-row-"]')).to_have_count(4)
         expect(dialog.locator('.task-tail-row.level-thinking')).to_have_count(1)
 
-        # --- worst scale: 120-row ledger replays fully on reopen (cap 500) ---
+        # --- worst scale: the 120-row ledger replays WINDOWED and pins the
+        #     tail (windowed contract per the 2026-12-12 defect fix: the DOM
+        #     keeps a bounded window, never the whole ledger — n>=8,
+        #     first_idx == total-n, newest frame on screen. The old
+        #     full-count assertion tested the pre-windowing DOM shape). ---
         bulk = [("step", f"分片 {i} 解析完成", None) for i in range(TAIL_ROWS_WORST - 3)]
+        tail_text = bulk[-1][1]
         _seed_events(doc_id, token, bulk)
         dialog.locator('[data-test="extract-close-btn"]').click()
         expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{page.url.split('#')[0]}#/documents?projectId={pid}",
                   wait_until="domcontentloaded")
         dialog = open_extract_dialog(page, name)
-        # seeded window replays from cursor 0: all 121 frames present under the cap
-        expect(dialog.locator('[data-test^="task-tail-row-"]')).to_have_count(
-            3 + 1 + (TAIL_ROWS_WORST - 3), timeout=15000)
+        rows = dialog.locator('[data-test^="task-tail-row-"]')
+        total = int(sql("SELECT count(*) FROM tp_ai_task_event"
+                        f" WHERE job_kind='doc-extract' AND job_ref='{doc_id}'").strip())
+        assert total >= TAIL_ROWS_WORST, f"fixture ledger too small: {total}"
+        expect(rows.last).to_contain_text(tail_text, timeout=15000)
+        n = rows.count()
+        assert 8 <= n <= 24, f"windowed tail must keep a bounded window, got {n}"
+        assert n < total, "windowing honesty broken: whole ledger in the DOM"
+        first_idx = int((rows.first.get_attribute("data-test") or "").rsplit("-", 1)[1])
+        assert first_idx == total - n, f"window head {first_idx} != total-n {total - n}"
 
-        # --- degraded road: abort the stream door, the poll road keeps growing ---
+        # --- degraded road: abort the stream door, the poll road keeps growing
+        #     and the pinned window follows to the new tail ---
         page.route("**/extraction-events/stream**", lambda route: route.abort())
         _seed_events(doc_id, token, [("step", "断线后仍可送达", None)])
-        recovered = dialog.locator('[data-test^="task-tail-row-"]')
-        expect(recovered).to_have_count(TAIL_ROWS_WORST + 2, timeout=15000)
+        late_text = sql("SELECT summary FROM tp_ai_task_event"
+                        f" WHERE job_kind='doc-extract' AND job_ref='{doc_id}'"
+                        " ORDER BY id DESC LIMIT 1").strip()
+        expect(rows.last).to_contain_text(late_text, timeout=15000)
+        total += 1
+        n2 = rows.count()
+        assert 8 <= n2 <= 24, f"poll-road window must stay bounded, got {n2}"
+        head2 = int((rows.first.get_attribute("data-test") or "").rsplit("-", 1)[1])
+        assert head2 == total - n2, f"poll-road head {head2} != total-n {total - n2}"
         page.unroute("**/extraction-events/stream**")
 
         assert_no_errors(collectors, "T577 process tail drawer")
@@ -139,7 +163,6 @@ def test_extraction_process_tail_drawer(page, collectors, api_client, uniq, _har
             sql(f"DELETE FROM tp_ai_task_event WHERE job_kind='doc-extract' AND job_ref='{doc_id}'")
             sql(f"DELETE FROM tp_document WHERE id={doc_id}")
         if pid is not None:
-            token_admin = api_login("admin", ADMIN_PASSWORD)
             residue = sql(
                 f"SELECT count(*) FROM tp_ai_task_event WHERE job_ref IN"
                 f" (SELECT id::text FROM tp_document WHERE project_id={pid})").strip()

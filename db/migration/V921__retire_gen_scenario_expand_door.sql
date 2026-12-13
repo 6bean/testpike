@@ -1,0 +1,11 @@
+-- R87-C: retire the stage0 scenario expansion master switch.
+-- With the door off a requirement point produced only its main flow: the
+-- equivalence / counter-example / boundary / state-combination scenarios the
+-- stage0 ring enumerates were never offered, so the circle-selection step
+-- silently degenerated to whole-row generation. Scenario enumeration is now
+-- the single generation posture and no reader consults this key (the L2
+-- retirement probe pins the never-read shape). The per-requirement cap row
+-- ai.gen.scenario-max-per-requirement stays a legitimate hot value.
+-- Flyway is not wired in this project: apply manually (DBA path), then
+-- regenerate db/schema-init.sql with tools/ops/gen_schema_init.sh.
+DELETE FROM tp_sys_config WHERE config_key='ai.gen.scenario-expand.enabled';

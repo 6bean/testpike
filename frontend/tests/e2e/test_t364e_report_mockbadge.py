@@ -34,6 +34,7 @@ from conftest import (
     executor_runner_control,
     probe_executor_runner_unit,
 )
+from conftest import click_after_mount
 
 pytestmark = pytest.mark.timeout(420)
 
@@ -175,7 +176,7 @@ def test_t364e_report_mock_badge(page, collectors, api_client, uniq):
         # AN-4: the badge door pushes the retired inspector bookmark (no
         # space id), the functional redirect lands on the spaces list carrying
         # the tab intent — the list IS the honest entry point now.
-        badge.click()
+        click_after_mount(badge)
         page.wait_for_function(
             "() => location.hash.startsWith('#/mock/spaces?')", timeout=15000)
         cur = page.evaluate("() => location.hash")

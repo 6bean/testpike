@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to, pick_project_in_header
+from conftest import click_after_mount
 
 
 def sql(q):
@@ -98,7 +99,7 @@ def test_i5_quick_execute_flow(page, collectors, api_client, uniq):
         expect(quick_btn).to_be_visible()
         expect(quick_btn).to_be_enabled()
 
-        quick_btn.click()
+        click_after_mount(quick_btn)
         env_dlg = page.locator('[data-test="env-select-dialog"]')
         expect(env_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(env_dlg).to_contain_text("选择快速执行环境")

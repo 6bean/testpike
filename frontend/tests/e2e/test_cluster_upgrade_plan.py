@@ -8,8 +8,8 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("cluster-upgrade-ledger")]
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+API = API_BASE
 
 
 def inject_token(page):
@@ -85,7 +85,7 @@ def test_cluster_upgrade_plan_flow(page, collectors):
         expect(row_a).to_contain_text("已终止", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_a}") == "ABORTED"
 
-        rb = api.post("/api/v1/cluster/upgrade-plans", json={
+        rb = api.post("/cluster/upgrade-plans", json={
             "scope": "node", "engineCodes": [], "canaryNodeIds": [], "batchSize": 1})
         assert rb.status_code == 200, f"建计划 HTTP {rb.status_code}"
         assert rb.json()["code"] == "0", f"建计划业务码 {rb.json()}"
@@ -99,18 +99,18 @@ def test_cluster_upgrade_plan_flow(page, collectors):
         expect(row_b).to_contain_text("预览")
         expect(page.locator(f'[data-test="upgrade-plan-abort-{plan_b}"]')).to_have_count(0)
 
-        rj = api.post(f"/api/v1/cluster/upgrade-plans/{plan_b}/abort")
+        rj = api.post(f"/cluster/upgrade-plans/{plan_b}/abort")
         body = rj.json()
         assert rj.status_code == 400 and body["code"] != "0", f"PREVIEW 终止应业务拒，实际 {rj.status_code} {body}"
         assert "当前状态" in (body.get("msg") or ""), f"人话拒缺失：{body}"
         assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_b}") == "PREVIEW"
 
-        rs = api.post(f"/api/v1/cluster/upgrade-plans/{plan_b}/start")
+        rs = api.post(f"/cluster/upgrade-plans/{plan_b}/start")
         assert rs.json()["code"] == "0", f"start 失败 {rs.json()}"
         assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_b}") == "RUNNING"
         assert sql_query(f"SELECT count(*) FROM tp_upgrade_plan_step WHERE plan_id={plan_b}"
                    " AND phase='canary'") == "1"
-        ra = api.post(f"/api/v1/cluster/upgrade-plans/{plan_b}/abort")
+        ra = api.post(f"/cluster/upgrade-plans/{plan_b}/abort")
         assert ra.json()["code"] == "0", f"abort 失败 {ra.json()}"
         assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_b}") == "ABORTED"
 

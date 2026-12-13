@@ -140,7 +140,6 @@ class ScenarioEnumerationTest {
 
     @Test
     void governanceKeyLiteralsMatchTheAdjudicatedRows() {
-        assertEquals("ai.gen.scenario-expand.enabled", ScenarioStrategy.KEY_EXPAND_ENABLED);
         assertEquals("ai.gen.scenario-max-per-requirement", ScenarioStrategy.KEY_MAX_PER_REQUIREMENT);
     }
 }

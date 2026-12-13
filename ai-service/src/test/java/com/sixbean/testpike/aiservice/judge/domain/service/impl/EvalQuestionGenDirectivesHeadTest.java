@@ -11,11 +11,11 @@ import static org.mockito.Mockito.mock;
 
 /**
  * Behaviour-kernel wiring proof for the evaluation question-generation leg
- * : the system head must come from the
- * shared L0 assembly single source, keeping the parser-facing marker and
- * output schema on the built-in contract side. Assertion bodies live in
- * BehaviorKernelHeadProbe (R40 — the three-path contract is proven once,
- * consumed per leg).
+ * after the governance key was retired (R87-B): the system head comes from
+ * the shared L0 always-on assembly single source, keeping the parser-facing
+ * marker and output schema on the built-in contract side, with zero
+ * governance reads. Assertion bodies live in BehaviorKernelHeadProbe
+ * (R40 — the retired-key contract is proven once, consumed per leg).
  */
 class EvalQuestionGenDirectivesHeadTest {
 
@@ -27,24 +27,18 @@ class EvalQuestionGenDirectivesHeadTest {
             new ObjectMapper(), null, null);
 
     @Test
-    void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, EvalQuestionGenServiceImpl.KEY_DIRECTIVES_ENABLED,
-                EvalQuestionGenServiceImpl.TEMPLATE_NAME, EvalQuestionGenServiceImpl.TEMPLATE_DOMAIN,
-                service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, EvalQuestionGenServiceImpl.KEY_DIRECTIVES_ENABLED,
+    void publishedTemplateRowHeadsThePromptWithZeroConfigReads() {
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, EvalQuestionGenServiceImpl.TEMPLATE_NAME,
+                EvalQuestionGenServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, EvalQuestionGenServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, EvalQuestionGenServiceImpl.TEMPLATE_NAME,
+                EvalQuestionGenServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 }

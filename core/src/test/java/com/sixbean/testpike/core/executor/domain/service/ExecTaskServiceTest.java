@@ -1296,7 +1296,6 @@ class ExecTaskServiceTest {
 
         setK8Key("exec.http.allow-hosts", "a.example.com,*.b.example.com", "string");
         setK8Key("exec.http.timeout-seconds", "20", "int");
-        setK8Key("exec.net-assert.enabled", "0", "int");
         setK8Key("sql.max-rows", "500", "int");
         try {
             ClaimTaskView view = execTaskService.claim(exId);
@@ -1306,7 +1305,7 @@ class ExecTaskServiceTest {
             assertEquals("a.example.com,*.b.example.com", policy.get("allowHosts"),
                     "allow-hosts=配置现值原样传（csv 拆分/小写归一在执行器闸内，禁两处解析漂移）");
             assertEquals(20, policy.get("timeoutSeconds"), "timeout-seconds=配置现值");
-            assertEquals(0, policy.get("netAssertEnabled"), "net-assert.enabled=配置现值");
+            assertFalse(policy.containsKey("netAssertEnabled"), "retired switch leaves the claim payload; net.assert always decides");
             assertNotNull(policy.get("denyHosts"), "denyHosts 键必须在位（同源黑名单，可为空串）");
             assertEquals(30, policy.get("sqlAssertTimeoutSeconds"),
                     "sqlAssertTimeoutSeconds=V71 种子现读（T191a）");
@@ -1317,7 +1316,6 @@ class ExecTaskServiceTest {
         } finally {
             setK8Key("exec.http.allow-hosts", "", "string");
             setK8Key("exec.http.timeout-seconds", "10", "int");
-            setK8Key("exec.net-assert.enabled", "1", "int");
             setK8Key("sql.max-rows", "1000", "int");
         }
     }

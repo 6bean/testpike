@@ -38,9 +38,6 @@ public class WxMockServiceImpl implements WxMockService {
     
     private static final String FUNCTION_NAME = "小程序mock数据集生成";
 
-    /** Behaviour-directive gate for this leg (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.wxmock.wxmock-gen-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "wxmock-gen-directives";
 
@@ -66,16 +63,18 @@ public class WxMockServiceImpl implements WxMockService {
     }
 
     /**
-     * System head for one reasoning call through the shared L0 assembly:
-     * governance gate first (closed = zero template reads), the published template
-     * row when open, the built-in contract on any miss, and the failure-transparency
-     * and evidence-first invariant appended exactly once.
+     * System head for one reasoning call through the shared L0 assembly
+     * (R87-B retired-key door: no governance row decides whether directives
+     * ride). The published template row heads the prompt when present, the
+     * built-in contract answers on any miss, and the failure-transparency and
+     * evidence-first invariant is appended exactly once.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 WxMockPromptTemplate.SYSTEM,
-                "行为指令模板读路径不可用，本轮小程序mock生成回退内置契约", // no-cjk-keep: pre-existing zh degrade message kept byte-identical, trailing comma only
+                "behavior-directive template read path unavailable; this "
+                        + "mini-program mock generation falls back to the built-in contract",
                 // One output-language clause per assembly from the
                 // shared directive piece (R40) — the leg is a synchronous
                 // internal HTTP call, so the UI locale of the originating

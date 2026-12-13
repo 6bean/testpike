@@ -1,0 +1,13 @@
+-- R87-C debt retirement (config_switch ledger, retirement due 2026-12-31):
+-- the chapter-aligned window park switch is retired. Original-text injection
+-- now always widens each anchored generation window to every sibling of the
+-- hit chunk's chapter: an off row only restores the ±1-only window that cuts
+-- a clause off from its chapter-head field table (live incident doc 9085), so
+-- the rule and its exception land in different runs — the exact miss the
+-- aligned face exists to prevent. The budget clamp and the honest truncation
+-- marker stay as they are. Old deployments converge via this replay; fresh
+-- installs get the row removed from the regenerated schema init, and the
+-- honest-refusal baseline is re-issued as version 3 (V916) because its one
+-- key-closed row anchored on this retired gate would expect a refusal the
+-- product can no longer produce.
+DELETE FROM tp_sys_config WHERE config_key='ai.gen.chapter-aligned-window.enabled';

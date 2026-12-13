@@ -10,19 +10,16 @@ import java.util.regex.Pattern;
  * through the ordinary conversation — no new control surface is added.
  * <p>The echo clause group is operator-tunable exactly like the other
  * behaviour-directive families: the published {@code chat-goal-echo-directives}
- * template row wins, the built-in {@link #CLAUSE} is the conservative fallback,
- * and the tri-state gate semantics are delegated to
- * {@link ChatBehaviorDirectives#switchOn} (single source, R40 — a gate rule
- * must never drift per family).
+ * template row wins and the built-in {@link #CLAUSE} is the conservative
+ * fallback. The gate key that used to close this family was retired under
+ * R87-A — an answer that never names the goal it served is a defect,
+ * not a mode.
  * <p>Echo and clarify are mutually exclusive within one turn: a round that
  * questions the user back carries the question and its options only, because
  * a restated goal plus an unresolved ambiguity would let the model proceed on
  * an assumption it is simultaneously asking about.
  */
 public final class GoalEchoGate {
-
-    /** Factory-on governance key for the echo clause and the finish-door lane. */
-    public static final String KEY_ENABLED = "ai.chat.goal-echo.enabled";
 
     /** Template family carrying the operator-tuned echo wording. */
     public static final String TEMPLATE_NAME = "chat-goal-echo-directives";
@@ -54,15 +51,6 @@ public final class GoalEchoGate {
     private static final Pattern ECHO_LINE = Pattern.compile("\\s*理解为.+｜约束.+"); // no-cjk-keep: protocol marker pair matching the echo line emitted per CLAUSE/NUDGE format spec and published template rows
 
     private GoalEchoGate() {
-    }
-
-    /**
-     * Tri-state gate read: a missing row or an unparsable value keeps the echo
-     * on; only an explicit 0/false closes it (semantics owned by the directive
-     * piece so every AI switch family gates identically).
-     */
-    public static boolean enabled(String rawValue) {
-        return ChatBehaviorDirectives.switchOn(rawValue);
     }
 
     /**

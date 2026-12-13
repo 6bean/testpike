@@ -11,16 +11,13 @@ import java.util.regex.Pattern;
  * stored trace; a missing declaration loads nothing at all — the fail-safe
  * direction the ruling pins (prefer losing continuity over polluting
  * correctness).
- * <p>Same governance shape as the goal-echo family: one factory-on K8 key,
- * an operator-tunable published clause row with the built-in constant as
- * the conservative fallback, and the tri-state switch read delegated to
- * {@link ChatBehaviorDirectives#switchOn} (R40 single source — one gate
- * rule for every AI switch family, never a second copy).
+ * <p>Same governance shape as the goal-echo family: an operator-tunable
+ * published clause row with the built-in constant as the conservative
+ * fallback, assembled always-on since the R87-C retirement removed the
+ * governance key read (the clause and the carry guard now ride every dialog
+ * turn without an off path; the honest template-read degradation stays).
  */
 public final class GoalAttributionGate {
-
-    /** Factory-on governance key for the attribution clause and the carry guard. */
-    public static final String KEY_ENABLED = "ai.chat.goal-attribution.enabled";
 
     /** Template family carrying the operator-tuned attribution wording. */
     public static final String TEMPLATE_NAME = "chat-goal-attribution-directives";
@@ -47,15 +44,6 @@ public final class GoalAttributionGate {
             Pattern.compile("\\s*【目标归属】\\s*[:：]?\\s*(续旧|开新).*"); // no-cjk-keep: parses the emitted frame tokens; both sides of this contract pin the same literals
 
     private GoalAttributionGate() {
-    }
-
-    /**
-     * Tri-state gate read: a missing row or an unparsable value keeps the
-     * guard on; only an explicit 0/false closes it (semantics owned by the
-     * directive piece so every AI switch family gates identically).
-     */
-    public static boolean enabled(String rawValue) {
-        return ChatBehaviorDirectives.switchOn(rawValue);
     }
 
     /**

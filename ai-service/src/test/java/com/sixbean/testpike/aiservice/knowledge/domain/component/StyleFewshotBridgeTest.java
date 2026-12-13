@@ -20,18 +20,12 @@ import static org.mockito.Mockito.when;
 class StyleFewshotBridgeTest {
 
     private static final long PROJECT_ID = 3L;
-    private static final String SWITCH_KEY = "ai.kb.style-fewshot.enabled";
-
     private final CoreGateway coreGateway = mock(CoreGateway.class);
 
     private static KnowledgeSearchItem item(long caseId, String sourceType, String title,
                                             String content) {
         return new KnowledgeSearchItem("chunk-" + caseId, caseId, caseId, sourceType,
                 title, content, 0.8, 0.9);
-    }
-
-    private static void switchOn(CoreGateway gateway) {
-        when(gateway.getSysConfig(SWITCH_KEY)).thenReturn("true");
     }
 
     private StyleFewshotBridge bridge(KnowledgeSearchService search) {
@@ -44,23 +38,7 @@ class StyleFewshotBridgeTest {
     }
 
     @Test
-    void switchOffReturnsEmptySegmentWithZeroRetrievalCalls() {
-        AtomicInteger calls = new AtomicInteger();
-        when(coreGateway.getSysConfig(SWITCH_KEY)).thenReturn("false");
-        StyleFewshotBridge bridge = bridge(request -> {
-            calls.incrementAndGet();
-            return List.of(item(1L, "TEST_CASE", "t", "正文"));
-        });
-
-        String segment = bridge.fewshotSegment(null, PROJECT_ID, "登录需求", endpoint());
-
-        assertEquals("", segment, "switch-off must inject nothing");
-        assertEquals(0, calls.get(), "switch-off must not trigger retrieval at all");
-    }
-
-    @Test
     void switchOnInjectsAllThreeHitsWithOptionalWordingHeader() {
-        switchOn(coreGateway);
         StyleFewshotBridge bridge = bridge(request -> List.of(
                 item(11L, "TEST_CASE", "登录用例", "步骤A正文"),
                 item(12L, "TEST_CASE", "退款用例", "步骤B正文"),
@@ -76,7 +54,6 @@ class StyleFewshotBridgeTest {
 
     @Test
     void nonTestCaseSourcesAreFilteredOutOfTheSegment() {
-        switchOn(coreGateway);
         StyleFewshotBridge bridge = bridge(request -> List.of(
                 item(21L, "TEST_CASE", "用例", "用例正文KEEP"),
                 item(22L, "TEST_SPEC", "规范", "规范正文DROP"),
@@ -91,7 +68,6 @@ class StyleFewshotBridgeTest {
 
     @Test
     void moreThanFiveHitsAreTruncatedToTheFirstFive() {
-        switchOn(coreGateway);
         StyleFewshotBridge bridge = bridge(request -> List.of(
                 item(31L, "TEST_CASE", "t1", "正文31"),
                 item(32L, "TEST_CASE", "t2", "正文32"),
@@ -112,7 +88,6 @@ class StyleFewshotBridgeTest {
 
     @Test
     void retrievalFailureFailsSoftToEmptySegmentWithoutBreakingGeneration() {
-        switchOn(coreGateway);
         StyleFewshotBridge bridge = bridge((KnowledgeSearchRequest request) -> {
             throw new IllegalStateException("向量库不可达");
         });
@@ -146,7 +121,6 @@ class StyleFewshotBridgeTest {
 
     @Test
     void emptyRetrievalStillRendersPoolSamplesWithCorrectedLabel() {
-        switchOn(coreGateway);
         StyleFewshotBridge bridge = poolBridge(request -> List.of(),
                 readerReturning(List.of(corrected("AI原稿甲", "人工改后乙"))));
 
@@ -160,7 +134,6 @@ class StyleFewshotBridgeTest {
 
     @Test
     void newlyPooledSampleChangesTheInjectedSegmentContent() {
-        switchOn(coreGateway);
         KnowledgeSearchService search = request -> List.of(
                 item(41L, "TEST_CASE", "登录用例", "风格正文K"));
         String before = poolBridge(search, readerReturning(List.of()))
@@ -176,7 +149,6 @@ class StyleFewshotBridgeTest {
 
     @Test
     void deprecatedSampleShowsOnlyTheAiSideWithADeprecationNote() {
-        switchOn(coreGateway);
         StyleFewshotBridge bridge = poolBridge(request -> List.of(),
                 readerReturning(List.of(deprecated("被弃用的AI产出丙"))));
 
@@ -188,20 +160,7 @@ class StyleFewshotBridgeTest {
     }
 
     @Test
-    void switchOffReadsTheSamplePoolZeroTimes() {
-        when(coreGateway.getSysConfig(SWITCH_KEY)).thenReturn("false");
-        RevisionSampleReader reader = mock(RevisionSampleReader.class);
-        StyleFewshotBridge bridge = poolBridge(request -> List.of(), reader);
-
-        String segment = bridge.fewshotSegment(null, PROJECT_ID, "登录需求", endpoint());
-
-        assertEquals("", segment, "switch-off must inject nothing");
-        org.mockito.Mockito.verifyNoInteractions(reader);
-    }
-
-    @Test
     void nullReaderKeepsLegacyBehaviourWithNoPoolSegment() {
-        switchOn(coreGateway);
         StyleFewshotBridge bridge = new StyleFewshotBridge(
                 request -> List.of(item(42L, "TEST_CASE", "t", "旧路径正文")),
                 coreGateway, new TokenCounter(), null);
@@ -214,7 +173,6 @@ class StyleFewshotBridgeTest {
 
     @Test
     void poolReaderFailureKeepsTheStyleSegmentFailSoft() {
-        switchOn(coreGateway);
         RevisionSampleReader failing = mock(RevisionSampleReader.class);
         when(failing.recent(org.mockito.ArgumentMatchers.anyLong(),
                 org.mockito.ArgumentMatchers.anyInt()))
@@ -229,7 +187,6 @@ class StyleFewshotBridgeTest {
 
     @Test
     void poolAndStyleHitsShareOneBudgetRingAndOverflowDropsThePoolFirst() {
-        switchOn(coreGateway);
         KnowledgeSearchService search = request -> List.of(
                 item(44L, "TEST_CASE", "t", "样式优先保留戊"));
         List<RevisionSample> pool = List.of(corrected(

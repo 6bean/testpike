@@ -11,8 +11,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+API = API_BASE
 CORE = core_base_url()
 HEALING_KEY = "ai.appauto.step-healing"
 
@@ -60,9 +60,9 @@ def _pick_combo(page, test_id, text):
 
 
 def _mk_project_case(api, uniq):
-    pid = api.post("/api/v1/projects",
+    pid = api.post("/projects",
                    json={"name": f"自愈单E2E项目{uniq}", "code": f"SH{uniq[:6].upper()}"}).json()["data"]
-    cid = api.post("/api/v1/cases", json={
+    cid = api.post("/cases", json={
         "projectId": pid,
         "title": f"首屏登录入口_{uniq}",
         "precondition": f"前置：设备已连接（{uniq}）",
@@ -99,11 +99,11 @@ def _mk_suggestion(pid, cid, uniq, step_no=1, status=1):
 
 def _set_healing_switch(api, value):
     pass
-    rows = api.get("/api/v1/configs", params={"groupName": "APP自动化"}).json()["data"]
+    rows = api.get("/configs", params={"groupName": "APP自动化"}).json()["data"]  # tp-no-cjk-keep: real DB group value
     hit = [c for c in rows if c["configKey"] == HEALING_KEY]
     assert hit, "自愈开关键缺失（V160 种子未落库？）"
     cfg = hit[0]
-    r = api.put(f"/api/v1/configs/{cfg['id']}", json={
+    r = api.put(f"/configs/{cfg['id']}", json={
         "configKey": HEALING_KEY, "configValue": value,
         "groupName": cfg.get("groupName") or "APP自动化",
         "valueType": cfg.get("valueType") or "int",
@@ -174,10 +174,10 @@ def test_appauto_step_healing_page(page, collectors):
         collectors["console_errors"] = [
             c for c in collectors["console_errors"] if "status of 403" not in c]
 
-        r_stale = api.post(f"/api/v1/appauto/step-suggestions/{s1}/adopt",
+        r_stale = api.post(f"/appauto/step-suggestions/{s1}/adopt",
                            params={"expectedScriptVersion": 999})
         assert r_stale.status_code == 403, f"关态应 403: {r_stale.status_code} {r_stale.text[:200]}"
-        r_rej = api.post(f"/api/v1/appauto/step-suggestions/{s2}/reject")
+        r_rej = api.post(f"/appauto/step-suggestions/{s2}/reject")
         assert r_rej.status_code == 409, f"重复处理应 409: {r_rej.text[:200]}"
         rej_body = r_rej.json()
         assert rej_body.get("msg") or rej_body.get("message_key"), f"40904 refusal text missing: {r_rej.text[:200]}"
@@ -187,7 +187,7 @@ def test_appauto_step_healing_page(page, collectors):
     finally:
         _set_healing_switch(api, "1")
         if pid:
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql(f"SELECT count(*) FROM tp_appauto_step_suggestion WHERE project_id={pid}") == "0"
             assert sql(f"SELECT count(*) FROM tp_appauto_ai_sample WHERE project_id={pid}") == "0"
@@ -209,7 +209,7 @@ def test_appauto_step_healing_adopt_real_landing():
         sid = _mk_suggestion(pid, cid, uniq)
         ver_before = int(sql(f"SELECT version FROM tp_script WHERE case_id={cid}"))
 
-        r_stale = api.post(f"/api/v1/appauto/step-suggestions/{sid}/adopt",
+        r_stale = api.post(f"/appauto/step-suggestions/{sid}/adopt",
                            params={"expectedScriptVersion": ver_before + 77})
         assert r_stale.status_code == 409, f"陈旧应 409: {r_stale.text[:200]}"
         body = r_stale.json()
@@ -219,7 +219,7 @@ def test_appauto_step_healing_adopt_real_landing():
         assert body.get("message_key") == "appauto.healing.err.scriptVersionMoved", f"refusal contract key missing: {body}"
         assert str(ver_before) in str(body.get("params")), f"refusal version param missing: {body}"
 
-        r = api.post(f"/api/v1/appauto/step-suggestions/{sid}/adopt",
+        r = api.post(f"/appauto/step-suggestions/{sid}/adopt",
                      params={"expectedScriptVersion": ver_before})
         assert r.status_code == 200, f"采纳失败: {r.status_code} {r.text[:300]}"
         view = r.json()["data"]
@@ -236,6 +236,6 @@ def test_appauto_step_healing_adopt_real_landing():
         if flipped:
             _set_healing_switch(api, "1")  # restore factory default (K8 26-key family = ON)
         if pid:
-            api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert sql(f"SELECT count(*) FROM tp_appauto_step_suggestion WHERE project_id={pid}") == "0"
             assert sql(f"SELECT count(*) FROM tp_appauto_ai_sample WHERE project_id={pid}") == "0"

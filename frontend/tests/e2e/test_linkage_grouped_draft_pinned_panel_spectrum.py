@@ -43,6 +43,7 @@ from conftest import (
     sql_query,
 )
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from test_selection_ask_and_palette_ask import _seed_case
 
 pytestmark = [pytest.mark.timeout(900), pytest.mark.xdist_group("an2-linkage-spectrum")]
@@ -157,7 +158,7 @@ def test_case_edit_fans_out_to_grouped_card_and_one_key_accept(page, collectors,
         # ".el-tab-pane:visible" could never match and hid the real failure.
         rows = page.locator("[data-test='case-table'] .el-table__row")
         expect(rows).to_have_count(1, timeout=15000)
-        rows.first.locator(".el-checkbox").click()
+        click_after_mount(rows.first.locator(".el-checkbox"))
         page.locator("[data-test='case-ask-ai']").click()
         assert_no_errors(collectors, "spectrum: case pinned into the dock")
 

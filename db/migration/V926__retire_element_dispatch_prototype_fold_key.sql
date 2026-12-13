@@ -1,0 +1,12 @@
+-- R87-C debt retirement (config_switch ledger, dict-order head line): the
+-- prototype-candidate fold knob is retired and the fold becomes unconditional
+-- factory behaviour. Prototype images are registered to be trial-anchored, the
+-- key never had a visible settings entry, and its only off shape was a
+-- hand-edited rollback that belongs to a version revert, so per the
+-- no-meaningless-switch rule the behaviour is fixed on and any residual row is
+-- deleted. The re-anchor similarity floor and the allowCandidate opt-in for
+-- generic candidates are untouched.
+-- Flyway is not wired in this project: apply manually to the target database
+-- (DBA path in production), then regenerate db/schema-init.sql with
+-- tools/ops/gen_schema_init.sh.
+DELETE FROM tp_sys_config WHERE config_key='element.dispatch.prototype-candidates.enabled';

@@ -310,8 +310,8 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         if (payload == null || !payload.isObject() || !payload.path("steps").isArray()) {
             throw new ServiceException(
                     "This card carries no auto-completed references, so there is nothing to undo"
-                    + " or confirm here; have the AI regenerate the case draft, then edit the"
-                    + " references on the new card.",
+                    + " or confirm here; please have the AI in the conversation panel regenerate"
+                    + " the case draft, then edit the references on the new card.",
                     BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.reference.cardCarriesNoReferences");
         }
         int changedSteps = 0;
@@ -355,7 +355,8 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
             throw new ServiceException(
                     "The undo names a reference that is no longer on this card: "
                             + wanted.iterator().next()
-                            + ". Reload the conversation to see the current card — a reference"
+                            + ". Please reload the conversation panel to see the current card —"
+                            + " a reference"
                             + " that is already undone does not need a second undo.",
                     BizErrorCode.VALIDATION_ERROR).withMessageKey(
                             "aichat.gate.reference.undoNamesAn", wanted.iterator().next());
@@ -445,8 +446,9 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
             updated = payloadReader.writeValueAsString(payload);
         } catch (JsonProcessingException impossibleForATreeBuiltHere) {
             throw new ServiceException(
-                    "The reference edits could not be saved; undo or confirm again on the card,"
-                    + " and if it still fails have the AI regenerate the proposal.",
+                    "The reference edits could not be saved; please undo or confirm again on"
+                    + " the card in the conversation panel, and if it still fails ask the AI to"
+                    + " regenerate the proposal.",
                     BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.checkListCouldNot");
         }
         int flipped = named.update("""
@@ -459,7 +461,8 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         if (flipped == 0) {
             throw new ServiceException(
                     "The draft status changed underneath this edit, so the reference edits were"
-                    + " not saved; reload the conversation to read the latest status, and while"
+                    + " not saved; reload the conversation panel to read the latest status, and"
+                    + " while"
                     + " the card still shows it as pending you can edit it again.",
                     BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.gate.confirm.draftStatusChangedUnderneath");
         }

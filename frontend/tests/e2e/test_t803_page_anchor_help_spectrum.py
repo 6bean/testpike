@@ -19,9 +19,11 @@ the other's assertions.
 """
 import pytest
 from chat_spectrum_support import DOCK, INPUT, send_unambiguous
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     pick_project_in_header,
     purge_project,
@@ -64,7 +66,7 @@ def _open_dock_and_ask(page, url, project_name):
     page.goto(url, wait_until="domcontentloaded")
     pick_project_in_header(page, project_name)
     expect(page.locator('[data-test="ai-chat-fab"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="ai-chat-fab"]').click()
+    click_after_mount(page.locator('[data-test="ai-chat-fab"]'))
     expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator(INPUT)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     send_unambiguous(page, ASK)

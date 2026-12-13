@@ -121,6 +121,21 @@ def select_all_rows(page):
     expect(page.locator('[data-test="doc-set-batch-bar"]')).to_be_visible(timeout=5000)
 
 
+def ensure_all_rows_selected(page):
+    """Header select-all that tolerates a selection preserved across re-reads.
+
+    With the reserved-selection table posture a re-filter can leave every
+    visible row already checked; a blind header click then clears the whole
+    selection and unmounts the batch bar. Click only while the header
+    checkbox is not fully checked -- unchecked and indeterminate both
+    select-all in Element Plus -- then assert the bar is up.
+    """
+    box = page.locator('[data-test="doc-table"] thead .el-checkbox').first
+    if not box.evaluate("el => el.classList.contains('is-checked')"):
+        box.click()
+    expect(page.locator('[data-test="doc-set-batch-bar"]')).to_be_visible(timeout=5000)
+
+
 def wait_success_toast(page):
     expect(page.locator(".el-message--success").last).to_be_visible(timeout=15000)
 

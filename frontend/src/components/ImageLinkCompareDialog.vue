@@ -103,7 +103,7 @@
               <span class="compare-gap__title" data-test="img-compare-gap-title">
                 {{ t('document.imgQueue.compareGapTitle', { n: gapKeywords.length }) }}
               </span>
-              <span class="compare-hint">{{ t('document.imgQueue.compareGapSource') }}</span>
+              <span class="compare-hint" data-test="img-compare-gap-source">{{ t('document.imgQueue.compareGapSource') }}</span>
             </div>
             <div class="compare-gap__chips">
               <el-button

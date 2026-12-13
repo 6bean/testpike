@@ -117,11 +117,11 @@ class RequirementDedupGateTest {
     }
 
     @Test
-    void disabledGateShortCircuitsEvenAnExactDuplicate() {
-        insertRequirement(projectA, "关态直通重复标题样例");
-        fixture.pinEnabled(false);
-        DedupVerdict verdict = gate.evaluateRequirement(projectA, "关态直通重复标题样例");
-        assertEquals(DedupLevel.PASS, verdict.level());
+    void retiredSwitchRowCannotShortCircuitEvenAnExactDuplicate() {
+        insertRequirement(projectA, "关态直通重复标题样例"); // no-cjk-keep: zh live-incident title fixture
+        fixture.pin("ai.dedup.enabled", "0");
+        DedupVerdict verdict = gate.evaluateRequirement(projectA, "关态直通重复标题样例"); // no-cjk-keep: same title anchor
+        assertEquals(DedupLevel.EXACT, verdict.level());
     }
 
     @Test

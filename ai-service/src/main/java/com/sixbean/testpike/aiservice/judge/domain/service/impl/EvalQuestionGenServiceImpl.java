@@ -73,9 +73,6 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
     
     static final int DEFAULT_MAX_CHUNKS = 20;
 
-    /** Behaviour-directive gate for the question-generation leg (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.judge.qa-gen-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "qa-gen-directives";
 
@@ -110,44 +107,40 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
 
     /**
      * System head for one chunk-generation call through the shared L0
-     * assembly: gate → published row → built-in contract fallback on any
-     * miss, kernel invariant appended exactly once. The built-in contract
-     * keeps the {@code JUDGE_QA_GEN_JSON} marker and output schema, so the
-     * parser and the core-side source-anchor re-check stay intact either way.
+     * always-on assembly (governance key retired, R87-B): published row →
+     * built-in contract fallback on any miss, kernel invariant appended
+     * exactly once, zero governance reads. The built-in contract keeps the
+     * {@code JUDGE_QA_GEN_JSON} marker and output schema, so the parser and
+     * the core-side source-anchor re-check stay intact either way.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 buildSystemPrompt(),
-                "行为指令模板读路径不可用，本轮 AI 造题回退内置指令模板")
+                "question-generation directive template read unavailable, falling back to the built-in contract this run")
                 // : recall block appended at the assembled-head tail so
                 // both the template-row path and the built-in fallback carry the
-                // count contract; OFF state stays byte-identical to the pre- head.
+                // count contract from the shared always-on doors.
                 + recallSegment()
                 + granularitySegment();
     }
 
     /**
- * per-domain hot switch for the exhaustive-recall clause block on
- * the judge question-generation face (fail-soft ON, read single-sourced
- * in RecallDirectiveSwitch).
- */
-    public static final String KEY_RECALL_DIRECTIVE_ENABLED = "ai.judge.recall-directive.enabled";
-
-    /** Recall segment appended to the assembled head (zero bytes off). */
+     * Recall clause block on the judge question-generation face, riding the
+     * shared always-on door after the governance key was retired (R87-B);
+     * the read is single-sourced in RecallDirectiveSwitch.
+     */
     String recallSegment() {
-        return RecallDirectiveSwitch.segment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
+        return RecallDirectiveSwitch.segmentAlwaysOn();
     }
 
     /**
      * Output-granularity paragraph on the judge question-generation face,
-     * governed by the same switch; the face trims the requirement-specific
+     * same always-on posture; the face trims the requirement-specific
      * five-way split and keeps the atomic-criterion / pending guard.
      */
     String granularitySegment() {
-        return RecallDirectiveSwitch.granularitySegment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+        return RecallDirectiveSwitch.granularitySegmentAlwaysOn(
                 RequirementGranularityContract.Face.QUESTION);
     }
 

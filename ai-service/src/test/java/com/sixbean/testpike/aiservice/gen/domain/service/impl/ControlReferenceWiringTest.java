@@ -1,7 +1,6 @@
 package com.sixbean.testpike.aiservice.gen.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.gen.domain.component.FidelityGate;
-import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
 import com.sixbean.testpike.aiservice.gen.domain.component.OriginalTextBlockAssembler;
 import com.sixbean.testpike.aiservice.gen.domain.component.PageInspectBridge;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
@@ -127,10 +126,7 @@ class ControlReferenceWiringTest {
     }
 
     private static Map<String, String> baseRows() {
-        Map<String, String> rows = new HashMap<>();
-        rows.put(GenStructuredOutput.GATE_KEY, "0");
-        rows.put(DeliberationLoop.GOVERNANCE_KEY, null);
-        return rows;
+        return GenWiringHarness.baseRows();
     }
 
     @Test
@@ -168,23 +164,26 @@ class ControlReferenceWiringTest {
     }
 
     @Test
-    void absentCandidateSegmentKeepsLegacySinglePassShape() {
-        // Probe off / fail-soft empty segment with the honest-mark rule key
-        // explicitly OFF: no existence evidence exists, the same wording must
-        // pass exactly as before the control family (closed-door leg of the
-        // bidirectional fixture — the open-door leg is the next test).
+    void absentCandidateSegmentResidualRowNeverSilencesAudit() {
+        // R87-C (V918): the honest-mark discipline ships unconditional, so
+        // the old closed-door leg no longer exists — even with a stale off
+        // row and an empty candidate segment the revision round still runs
+        // and names the unmarked claims (no-revert behaviour probe).
         List<String> scriptPrompts = new ArrayList<>();
         Map<String, String> rows = baseRows();
-        rows.put(AiGenServiceImpl.NO_TRUTH_HONEST_MARK_KEY, "false");
-        stubStage1(rows, scriptPrompts, SCRIPT_GHOST_CONTROL);
+        rows.put("ai.gen.no-truth-honest-mark.enabled", "false");
+        stubStage1(rows, scriptPrompts, SCRIPT_GHOST_CONTROL, SCRIPT_HONEST_MARKED);
         when(inspectBridge.inspectSegment(PROJECT_ID, TASK_ID)).thenReturn("");
         AiGenServiceImpl service = GenWiringHarness.assemble(coreGateway, llmChain, llmRouter,
                 new FidelityGate(), null, inspectBridge);
 
         service.generate(message());
 
-        assertEquals(1, scriptPrompts.size(),
-                "rule key off: no candidate segment = the audit audited nothing");
+        assertEquals(2, scriptPrompts.size(),
+                "a residual off row must not restore the silent single-pass shape");
+        assertTrue(scriptPrompts.get(1).contains(HONEST_DISPUTE_MARK),
+                "the revision still names the unmarked claims: "
+                        + scriptPrompts.get(1));
     }
 
     @Test
@@ -212,8 +211,11 @@ class ControlReferenceWiringTest {
     }
 
     @Test
-    void fidelityGateOffDisablesTheControlAuditToo() {
-        // reverts to the exact legacy stage2 shape.
+    void residualFalseRowCannotSilenceTheControlAudit() {
+        // R87-C: the audit is unconditional. A stale off row keeps the ghost
+        // control caught — the run ends in the named non-convergence refusal
+        // instead of the silent legacy single-pass shape the old off branch
+        // produced (the open-door leg of the bidirectional probe).
         Map<String, String> rows = baseRows();
         rows.put("ai.gen.fidelity-gate.enabled", "false");
         List<String> scriptPrompts = new ArrayList<>();
@@ -222,9 +224,13 @@ class ControlReferenceWiringTest {
         AiGenServiceImpl service = GenWiringHarness.assemble(coreGateway, llmChain, llmRouter,
                 new FidelityGate(), null, inspectBridge);
 
-        service.generate(message());
-
-        assertEquals(1, scriptPrompts.size(), "gate off: no control disputes");
+        com.sixbean.testpike.common.exception.ServiceException refusal =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        com.sixbean.testpike.common.exception.ServiceException.class,
+                        () -> service.generate(message()));
+        assertTrue(refusal.getMessage().contains(CONTROL_MARK),
+                "a residual off row must not mute the named dispute: "
+                        + refusal.getMessage());
     }
 
     // ---- segment: requirement-citation basis. The probe list only carries

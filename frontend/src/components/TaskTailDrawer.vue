@@ -313,6 +313,15 @@ const firstFrameDegrade = computed(() =>
 onMounted(() => {
   win.sync()
   win.measurePitch()
+  // Revisit pin (2026-12-12 tail defect, second half): the length watchers
+  // only fire on GROWTH, so a drawer that mounts already holding the replayed
+  // ledger never gets scrolled — it sat on the oldest segment with
+  // following=true while the newest frames stayed off-screen. Follow
+  // semantics say the operator lands on the newest frame; reuse the shared
+  // scrollToLatest (single-source pin, no second scroll path here).
+  if (following.value && shown.value.length > 0) {
+    scrollToLatest()
+  }
   if (props.firstFrameMs !== undefined) {
     openedAt.value = Date.now()
     nowTick.value = Date.now()
@@ -602,6 +611,17 @@ function copyMasked(row: ExtractionEvent): void {
 }
 
 watch(() => props.events.length, (next, prev) => {
+  if (next === 0 && prev > 0 && props.live) {
+    // Full ledger reset on a still-live task = the host re-attached the
+    // stream (dialog closed and reopened keeps this component instance, the
+    // 2026-12-12 r1971 live probe proved the old pause from the previous
+    // viewing session hijacked the replay: 121 frames landed unread-counted
+    // on the oldest segment). The reading position is gone with the cleared
+    // rows, so resume the follow through the shared single-source pin.
+    resumeFollow()
+    win.measurePitch()
+    return
+  }
   const delta = next - prev
   if (following.value) {
     scrollToBottom()
@@ -667,6 +687,11 @@ watch(() => shown.value.length, () => {
      and content growth scrolls inside the window, never out */
   overflow-y: auto;
   padding: 4px 0;
+  /* own the scroll position alone (2026-12-12 tail defect, second layer):
+     the virtual window swaps the rendered segments under a pinned viewport,
+     and Chromium's scroll anchoring then moves scrollTop by itself — a
+     phantom reader scroll. Pads already keep the offsets honest. */
+  overflow-anchor: none;
 }
 .task-tail-expired {
   padding: 10px 12px;

@@ -18,12 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
 /**
@@ -57,7 +55,6 @@ class ScenarioEnumerationRecallDirectiveContractTest {
         when(llmRouter.route(PROJECT_ID)).thenReturn(GenTestFixtures.endpoint());
         when(llmChain.chat(any(ChatCompletionRequest.class), anyLong(), any(LlmFallbackNotice.class)))
                 .thenReturn(new LlmChatResult(convergedDraft(), "mock", "mock-model", 10, 20, 5));
-        when(coreGateway.getSysConfig(ScenarioStrategy.KEY_EXPAND_ENABLED)).thenReturn("1");
         when(coreGateway.getSysConfig(ScenarioStrategy.KEY_MAX_PER_REQUIREMENT)).thenReturn("8");
         when(coreGateway.getSysConfig(DeliberationLoop.GOVERNANCE_KEY)).thenReturn("2");
 
@@ -75,9 +72,6 @@ class ScenarioEnumerationRecallDirectiveContractTest {
 
     @Test
     void absentKeyDefaultsOnAndSystemMessageCarriesTheSharedBlockBytes() {
-        when(coreGateway.getSysConfig(ScenarioEnumerationServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn(null);
-
         String system = captureSystemMessage();
 
         for (String clause : ExhaustiveRecallDirectives.CLAUSES) {
@@ -88,35 +82,29 @@ class ScenarioEnumerationRecallDirectiveContractTest {
         assertTrue(system.contains(
                         RequirementGranularityContract.block(RequirementGranularityContract.Face.SCENARIO)),
                 "产出粒度段字节必须等于公共件 block（枚举面裁掉需求点五类分流）");
+        org.mockito.Mockito.verify(coreGateway, org.mockito.Mockito.never())
+                .getSysConfig("ai.gen.scenario-recall-directive.enabled");
     }
 
     @Test
-    void switchOffKeepsSystemMessageByteIdenticalAndOnEqualsOffPlusBlock() {
-        when(coreGateway.getSysConfig(ScenarioEnumerationServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn("false");
-        String off = captureSystemMessage();
-        assertFalse(off.contains("【穷尽召回】"), "关态必须零注入");
-        assertFalse(off.contains("【产出粒度】"), "关态必须零注入产出粒度段");
+    void retiredKeyKeepsByteAnchorOfHeaderPlusBothBlocksAndReadsNoGovernanceRow() {
+        String system = captureSystemMessage();
         // Row 11 wired the output-language clause at the assembly tail, so the
-        // byte anchor reads the contract header plus the thread-bound clause
-        // tail; the pre-existing header bytes stay untouched (mirror of the
-        // row 16 shape — one clause rule, one anchor style, R40).
+        // byte anchor reads the contract header, both shared blocks, then the
+        // thread-bound clause tail; the pre-existing header bytes stay
+        // untouched (mirror of the row 16 shape — one clause rule, one anchor
+        // style, R40).
         String clause = com.sixbean.testpike.aiservice.aichat.domain.component
                 .ChatBehaviorDirectives.outputLanguageClause(
                         org.springframework.context.i18n.LocaleContextHolder
                                 .getLocale().toLanguageTag());
-        assertEquals(ScenarioEnumerationServiceImpl.ENUMERATION_SYSTEM + clause, off,
-                "OFF = pre-existing contract header + exactly one locale clause tail");
-
-        reset(llmChain);
-        when(coreGateway.getSysConfig(ScenarioEnumerationServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn("true");
-        String on = captureSystemMessage();
-
-        assertEquals(off.substring(0, off.length() - clause.length())
+        assertEquals(ScenarioEnumerationServiceImpl.ENUMERATION_SYSTEM
                         + ExhaustiveRecallDirectives.block()
                         + RequirementGranularityContract.block(
-                                RequirementGranularityContract.Face.SCENARIO) + clause, on,
-                "ON = OFF bytes + shared blocks (recall then granularity) before the identical clause tail");
+                                RequirementGranularityContract.Face.SCENARIO)
+                        + clause, system,
+                "always-on = contract header + shared blocks + exactly one clause tail");
+        org.mockito.Mockito.verify(coreGateway, org.mockito.Mockito.never())
+                .getSysConfig("ai.gen.scenario-recall-directive.enabled");
     }
 }

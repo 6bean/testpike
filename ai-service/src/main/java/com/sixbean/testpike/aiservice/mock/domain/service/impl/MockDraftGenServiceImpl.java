@@ -69,9 +69,6 @@ public class MockDraftGenServiceImpl implements MockDraftGenService {
     /** Plain-word refusal when a ghost row was pulled (deleted between publish and consume). */
     private static final String GHOST_ROW_MESSAGE = "AI 草稿任务不存在或已被删除";
 
-    /** Behaviour-directive gate for the drafting leg (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.mock.draft-gen-directives.enabled";
-
     /** Template family — carries only the shared role+shape header. */
     public static final String TEMPLATE_NAME = "mock-draft-gen-directives";
 
@@ -558,34 +555,31 @@ public class MockDraftGenServiceImpl implements MockDraftGenService {
     }
 
     /**
- * per-domain hot switch for the exhaustive-recall clause block on
- * the mock-draft generation face (fail-soft ON, read single-sourced in
- * RecallDirectiveSwitch).
- */
-    public static final String KEY_RECALL_DIRECTIVE_ENABLED = "ai.mock.recall-directive.enabled";
-
-    /** Recall segment appended to the prompt tail (zero bytes off). */
+     * Recall segment appended to the prompt tail. The governance key was
+     * retired (R87-B debt, due 2026-12-15), so the face rides the shared
+     * always-on door — clause bytes stay single-sourced in
+     * {@link RecallDirectiveSwitch}.
+     */
     String recallSegment() {
-        return RecallDirectiveSwitch.segment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
+        return RecallDirectiveSwitch.segmentAlwaysOn();
     }
 
     /**
-     * Output-granularity paragraph on the mock-drafting face, governed by the
-     * same switch; the face trims the requirement-specific five-way split and
-     * keeps the atomic-criterion / pending guard. Appended at the tail so the
-     * shared head and job-type clauses stay byte-identical.
+     * Output-granularity paragraph on the mock-drafting face, governed by
+     * the same retired-key door; the face trims the requirement-specific
+     * five-way split and keeps the atomic-criterion / pending guard.
+     * Appended at the tail so the shared head and job-type clauses stay
+     * byte-identical.
      */
     String granularitySegment() {
-        return RecallDirectiveSwitch.granularitySegment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+        return RecallDirectiveSwitch.granularitySegmentAlwaysOn(
                 RequirementGranularityContract.Face.MOCK);
     }
 
     /** Shared role+shape header through the single behaviour-kernel assembly. */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 sharedDraftingContract(),
                 "behaviour directive template read unavailable, drafting falls back to the built-in contract",
                 // One output-language clause per assembly from the

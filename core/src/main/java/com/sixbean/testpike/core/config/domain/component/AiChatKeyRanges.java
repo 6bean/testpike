@@ -67,11 +67,7 @@ public final class AiChatKeyRanges {
             "ai.chat.case-draft.enabled",
             // Rehearsal launch sub switch (V336, factory default off — the
             // production-change exemption registered in the seed comment).
-            "ai.chat.rehearsal-run.enabled",
-            // Paste-table conversion switch (V506, factory on): the composer
-            // reader treats anything but false/0 as on, so the write side
-            // keeps the value to a strict true/false.
-            "ai.chat.paste-table-convert.enabled");
+            "ai.chat.rehearsal-run.enabled");
 
     /**
      * Double keys the group interval-guards: key → {lower, upper}. The

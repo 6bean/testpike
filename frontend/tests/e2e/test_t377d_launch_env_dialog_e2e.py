@@ -15,7 +15,12 @@ Parallel safety: uniq-suffixed fixture project; purge on teardown; never uses
 the demo projects.
 """
 import pytest
-from conftest import BASE_URL, assert_no_errors, api_ok
+from conftest import (
+    BASE_URL,
+    api_ok,
+    assert_no_errors,
+    click_after_mount,
+)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -63,7 +68,7 @@ def test_launch_dialog_preselect_switch_cancel(logged_in, collectors, api_client
     expect(page.locator('[data-test="perf-row-launch"]').first).to_be_visible(timeout=15000)
 
     # 1) launch action opens the dialog (never fires directly)
-    page.locator('[data-test="perf-row-launch"]').first.click()
+    click_after_mount(page.locator('[data-test="perf-row-launch"]').first)
     dialog = page.locator('[data-test="perf-launch-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
     expect(dialog).to_contain_text(sc_name, timeout=5000)

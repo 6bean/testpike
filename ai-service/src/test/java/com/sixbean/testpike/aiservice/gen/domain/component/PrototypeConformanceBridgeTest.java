@@ -45,7 +45,6 @@ class PrototypeConformanceBridgeTest {
     private final List<String> seenPaths = new CopyOnWriteArrayList<>();
     private final int[] callCounts = new int[2];
     /** Stub payload knobs; set per test before the call under test. */
-    private volatile String configEnabled = null;
     private volatile String digestJson = "[]";
     private volatile String ledgerJson = "[]";
     private volatile boolean ledgerFails = false;
@@ -85,8 +84,7 @@ class PrototypeConformanceBridgeTest {
                         key = part.substring("key=".length());
                     }
                 }
-                reply(exchange, PrototypeConformanceBridge.KEY_ENABLED.equals(key)
-                        && configEnabled != null ? "\"" + configEnabled + "\"" : "null");
+                reply(exchange, "null");
                 return;
             }
             reply(exchange, "null");
@@ -123,15 +121,6 @@ class PrototypeConformanceBridgeTest {
         return "{\"name\":\"" + name + "\",\"pageKey\":\"" + pageKey
                 + "\",\"state\":" + state
                 + ",\"anchors\":[{\"type\":\"css\",\"value\":\"" + css + "\"}]}";
-    }
-
-    @Test
-    void gateOffMeansZeroOutboundCallsAndEmptySegment() {
-        configEnabled = "0";
-        digestJson = "[" + card(12L, "登录页", "字段：loginUsername（必填）") + "]"; // no-cjk-keep: prompt corpus
-        assertEquals("", bridge().conformanceSegment(3L, 7L, GOTO_LOGIN, 2L),
-                "explicit 0 restores the legacy prompt shape");
-        assertEquals(0, totalBusinessCalls(), "gate off must never burn either door");
     }
 
     @Test
@@ -208,8 +197,6 @@ class PrototypeConformanceBridgeTest {
                 "guidance names the ledger menu literal");
         assertTrue(segment.contains("测绘"), // no-cjk-keep: prompt corpus
                 "guidance names the survey entry");
-        assertTrue(segment.contains(PrototypeConformanceBridge.KEY_ENABLED),
-                "guidance names the hot key literal (error-guidance element three)");
         assertFalse(segment.contains("组件差异"), // no-cjk-keep: prompt corpus
                 "no mapping = zero diff material, never an invented comparison");
     }

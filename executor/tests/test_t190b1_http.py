@@ -86,9 +86,9 @@ def tearDownModule():
         _server.server_close()
 
 
-def _policy(allow="127.0.0.1", deny="", timeout=10, net=1):
+def _policy(allow="127.0.0.1", deny="", timeout=10):
     return {"allowHosts": allow, "denyHosts": deny,
-            "timeoutSeconds": timeout, "netAssertEnabled": net}
+            "timeoutSeconds": timeout}
 
 
 def _run(step, policy=_policy(), var_store=None, env_base_url=None):

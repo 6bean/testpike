@@ -67,7 +67,7 @@ class DocExtractFinalBucketingTest {
 
     /** 60-char content block carrying a unique marker in the title slot. */
     private static Map<String, Object> chunk(int seq, String marker) {
-        return Map.of("seq", seq, "chapter", "章节" + marker,
+        return Map.of("id", 900L + seq, "seq", seq, "chapter", "章节" + marker, // no-cjk-keep: zh business-content fixture
                 "content", marker + "-" + "字".repeat(54));
     }
 
@@ -78,8 +78,16 @@ class DocExtractFinalBucketingTest {
 
     /** Valid one-item extraction payload. */
     private static String okJson(String title) {
+        return okJson(title, null);
+    }
+
+    /** Overload carrying the verbatim chunk marker as evidence: the
+     *  unconditional landing gate then attributes every item instead of
+     *  holding it back (these tests pin the bucket plane, not the gate). */
+    private static String okJson(String title, String marker) {
+        String evidence = marker == null ? "" : ",\"evidence\":\"" + marker + "\"";
         return "{\"requirements\":[{\"title\":\"" + title + "\",\"acceptanceCriteria\":\"通过\","
-                + "\"chapter\":\"章节\",\"confidence\":0.9}]}";
+                + "\"chapter\":\"章节\",\"confidence\":0.9" + evidence + "}]}";
     }
 
     /** Route every final-extract call by the chunk marker visible in its prompt. */
@@ -107,9 +115,8 @@ class DocExtractFinalBucketingTest {
         DocExtractServiceImpl svc = newService();
         stubChunksOn(svc, chunk(1, "ALPHA"), chunk(2, "BRAVO"), chunk(3, "CHARLIE"));
         when(coreGateway.getSysConfig(bucketKey())).thenReturn("100");
-when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)).thenReturn("false"); // recalibration: fixture excerpts are not verbatim-citable, this test pins a non-anchor plane; the landing gate stands off here (gate face is pinned by DocExtractAnchorClosedLoopTest).
-        stubByMarker(user -> user.contains("ALPHA") ? okJson("T1")
-                : user.contains("BRAVO") ? okJson("T2") : okJson("T3"));
+        stubByMarker(user -> user.contains("ALPHA") ? okJson("T1", "ALPHA")
+                : user.contains("BRAVO") ? okJson("T2", "BRAVO") : okJson("T3", "CHARLIE"));
 
         svc.extract(message());
 
@@ -123,6 +130,36 @@ when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)
         assertEquals(List.of("T1", "T2", "T3"),
                 items.getValue().stream().map(m -> String.valueOf(m.get("title"))).toList());
         verify(coreGateway, never()).markExtractionFailed(eq(DOC_ID), any(), any());
+    }
+
+    /** Retirement duty (R87-C): a residual "false" row on the retired
+     *  chapter-aligned grouping key must not resurrect the budget-only weld
+     *  on the final-extract bucket plane. The set busts the ceiling as a
+     *  whole (so the split plane is entered) while any two chunks fit one
+     *  window: the budget face welds them into two buckets, the
+     *  unconditional chapter seam keeps one sealed bucket per chapter. */
+    @Test
+    void retiredChapterFalseRowKeepsChapterSealedBuckets() {
+        DocExtractServiceImpl svc = newService();
+        stubChunksOn(svc, midChunk(1, "ALPHA"), midChunk(2, "BRAVO"),
+                midChunk(3, "CHARLIE"));
+        when(coreGateway.getSysConfig(bucketKey())).thenReturn("100");
+        when(coreGateway.getSysConfig("ai.doc.chapter-aligned-grouping.enabled"))
+                .thenReturn("false");
+        stubByMarker(user -> user.contains("ALPHA") ? okJson("T1", "ALPHA")
+                : user.contains("BRAVO") ? okJson("T2", "BRAVO") : okJson("T3", "CHARLIE"));
+
+        svc.extract(message());
+
+        verify(llmChain, times(3)).chat(any(ChatCompletionRequest.class), eq(PROJECT_ID),
+                any(LlmFallbackNotice.class), anyBoolean(), any());
+    }
+
+    /** ~40-token unique-chapter block: three of them bust the 100-token
+     *  ceiling, but two weld fine — only the chapter seam can split them. */
+    private static Map<String, Object> midChunk(int seq, String marker) {
+        return Map.of("id", 970L + seq, "seq", seq, "chapter", "章节" + marker, // no-cjk-keep: zh business-content fixture
+                "content", marker + "-" + "字".repeat(32));
     }
 
     /**
@@ -242,7 +279,7 @@ when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)
 
     /** ~3200-char content block, marker first so prompt routing stays unique. */
     private static Map<String, Object> bigChunk(int seq, String marker) {
-        return Map.of("seq", seq, "chapter", "章节" + marker,
+        return Map.of("id", 950L + seq, "seq", seq, "chapter", "章节" + marker, // no-cjk-keep: zh business-content fixture
                 "content", marker + "-" + "字".repeat(3193));
     }
 
@@ -260,8 +297,7 @@ when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)
         when(coreGateway.getDocumentChunks(DOC_ID)).thenReturn(List.of(
                 bigChunk(1, "ALPHA"), bigChunk(2, "BRAVO")));
         // Ceiling key stays unstubbed: the mock answers null = automatic face.
-when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)).thenReturn("false"); // recalibration: fixture excerpts are not verbatim-citable, this test pins a non-anchor plane; the landing gate stands off here (gate face is pinned by DocExtractAnchorClosedLoopTest).
-        stubByMarker(user -> user.contains("ALPHA") ? okJson("T1") : okJson("T2"));
+        stubByMarker(user -> user.contains("ALPHA") ? okJson("T1", "ALPHA") : okJson("T2", "BRAVO"));
 
         svc.extract(message());
 
@@ -286,8 +322,8 @@ when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)
     void finalBucketsSealAtChapterChangeNeverWeldingTwoChapters() {
         DocExtractServiceImpl svc = newService();
         java.util.function.BiFunction<Integer, String, Map<String, Object>> block =
-                (seq, marker) -> Map.of("seq", seq, "chapter",
-                        seq <= 2 ? "第一章" : "第二章",
+                (seq, marker) -> Map.of("id", 980L + seq, "seq", seq, "chapter",
+                        seq <= 2 ? "第一章" : "第二章", // no-cjk-keep: zh business-content fixture
                         "content", marker + "字".repeat(24));
         List<Map<String, Object>> chunks = List.of(
                 block.apply(1, "ALPHA"), block.apply(2, "BRAVO"),
@@ -295,10 +331,8 @@ when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED)
         when(llmRouter.route(PROJECT_ID)).thenReturn(endpoint());
         when(coreGateway.getDocumentChunks(DOC_ID)).thenReturn(chunks);
         when(coreGateway.getSysConfig(bucketKey())).thenReturn("100");
-        when(coreGateway.getSysConfig(DocExtractServiceImpl.KEY_ANCHOR_REQUIRED_ENABLED))
-                .thenReturn("false"); // fixture excerpts are not verbatim-citable
-        stubByMarker(user -> user.contains("ALPHA") ? okJson("T1")
-                : user.contains("DELTA") ? okJson("T2") : okJson("X"));
+        stubByMarker(user -> user.contains("ALPHA") ? okJson("T1", "ALPHA")
+                : user.contains("DELTA") ? okJson("T2", "DELTA") : okJson("X"));
 
         svc.extract(message());
 

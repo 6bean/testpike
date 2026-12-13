@@ -37,7 +37,7 @@ import static org.mockito.Mockito.when;
  * covered. Bidirectional fixtures (near-paraphrase vs unrelated) prove the
  * verdict is semantic, not the old fragment rule wearing a new coat; a chain
  * failure degrades the whole check to the legacy fragment shape with one
- * WARN naming the task, and the off switch equals the legacy behavior with
+ * WARN naming the task, and an unwired matcher equals the legacy shape with
  * zero outbound calls.
  * <p>Embedding vectors are a deterministic table stub at the chain boundary
  * (infrastructure isolation is L2-legal per the segment contract); every
@@ -73,7 +73,6 @@ class CoverageCheckerSemanticTest {
 
     private CoreGateway gatewayOn(String threshold) {
         CoreGateway gateway = mock(CoreGateway.class);
-        when(gateway.getSysConfig(CoverageChecker.SEMANTIC_ENABLED_KEY)).thenReturn("true");
         when(gateway.getSysConfig(CoverageChecker.SEMANTIC_THRESHOLD_KEY)).thenReturn(threshold);
         return gateway;
     }
@@ -162,17 +161,16 @@ class CoverageCheckerSemanticTest {
     }
 
     @Test
-    void checkDisabledSwitchKeepsLegacyBehaviorWithZeroOutboundCalls() {
+    void unwiredMatcherKeepsLegacyBehaviorWithZeroOutboundCalls() {
         String criteria = "登录成功后三秒内跳转首页"; // no-cjk-keep: Chinese criterion corpus under test
         String caseText = "用户完成登录之后页面会在三秒钟之内自动进入首页"; // no-cjk-keep: paraphrase pairing is the legacy-rule case under test
         EmbeddingFallbackChain chain = mock(EmbeddingFallbackChain.class);
         CoreGateway gateway = mock(CoreGateway.class);
-        when(gateway.getSysConfig(CoverageChecker.SEMANTIC_ENABLED_KEY)).thenReturn("false");
 
-        CoverageResult result = semanticChecker(chain, gateway)
+        CoverageResult result = new CoverageChecker(gateway, null)
                 .check(criteria, caseText, 3L, 903L);
 
-        assertFalse(result.passed(), "the off switch equals the legacy fragment rule: a paraphrase stays uncovered");
+        assertFalse(result.passed(), "an unwired matcher equals the legacy fragment rule: a paraphrase stays uncovered");
         assertEquals(List.of(criteria), result.uncovered());
         verify(chain, never()).embed(any(), anyLong());
     }

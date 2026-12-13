@@ -52,9 +52,6 @@ public class ReActRunner {
     /** Stall reflection ( item 8 wiring; null bean = the loop dispatches
  * every call unguarded - the legacy shape all pre-item-8 wiring rides). */
     private final StallBlockPolicy stallPolicy;
-    /** Same-call replay (dialog loop guard set ① wiring; null bean = every
- *  identical call dispatches again, the legacy shape). */
-    private final FcDedupPolicy dedupPolicy;
     /** Empty-result convergence (dialog loop guard set ② wiring; null bean =
      *  every empty call keeps scanning, the legacy shape). */
     private final EmptyResultConvergePolicy emptyConvergePolicy;
@@ -111,7 +108,7 @@ public class ReActRunner {
                 loopFitting, retrievalTool, catalog, fanout, null);
     }
 
-    /** Pre-dedup wiring (10-arg seam): the guard stays absent, legacy shape. */
+    /** Pre-trace-search wiring (10-arg seam): the built-in stays absent. */
     public ReActRunner(LlmFallbackChain llmFallbackChain, LlmFunctionCalling functionCalling,
                        ToolDispatcher dispatcher, FcRoundPolicy roundPolicy,
                        AggregateQueryTool aggregateQueryTool,
@@ -135,7 +132,6 @@ public class ReActRunner {
                        FcToolCatalog catalog,
                        ReadOnlyToolFanout fanout,
                        StallBlockPolicy stallPolicy,
-                       FcDedupPolicy dedupPolicy,
                        TraceSearchTool traceSearchTool,
                        EmptyResultConvergePolicy emptyConvergePolicy) {
         this.llmFallbackChain = llmFallbackChain;
@@ -148,12 +144,11 @@ public class ReActRunner {
         this.catalog = catalog;
         this.fanout = fanout;
         this.stallPolicy = stallPolicy;
-        this.dedupPolicy = dedupPolicy;
         this.traceSearchTool = traceSearchTool;
         this.emptyConvergePolicy = emptyConvergePolicy;
     }
 
-    /** Pre-convergence wiring (12-arg seam): the empty-result guard stays
+    /** Pre-convergence wiring (11-arg seam): the empty-result guard stays
      *  absent, the legacy scanning shape. */
     public ReActRunner(LlmFallbackChain llmFallbackChain, LlmFunctionCalling functionCalling,
                        ToolDispatcher dispatcher, FcRoundPolicy roundPolicy,
@@ -164,26 +159,10 @@ public class ReActRunner {
                        FcToolCatalog catalog,
                        ReadOnlyToolFanout fanout,
                        StallBlockPolicy stallPolicy,
-                       FcDedupPolicy dedupPolicy,
                        TraceSearchTool traceSearchTool) {
         this(llmFallbackChain, functionCalling, dispatcher, roundPolicy, aggregateQueryTool,
-                loopFitting, retrievalTool, catalog, fanout, stallPolicy, dedupPolicy,
+                loopFitting, retrievalTool, catalog, fanout, stallPolicy,
                 traceSearchTool, null);
-    }
-
-    /** Pre-trace-search wiring: the built-in stays absent, legacy shape. */
-    public ReActRunner(LlmFallbackChain llmFallbackChain, LlmFunctionCalling functionCalling,
-                       ToolDispatcher dispatcher, FcRoundPolicy roundPolicy,
-                       AggregateQueryTool aggregateQueryTool,
-                       com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting
-                               loopFitting,
-                       ToolResultRetrievalTool retrievalTool,
-                       FcToolCatalog catalog,
-                       ReadOnlyToolFanout fanout,
-                       StallBlockPolicy stallPolicy,
-                       FcDedupPolicy dedupPolicy) {
-        this(llmFallbackChain, functionCalling, dispatcher, roundPolicy, aggregateQueryTool,
-                loopFitting, retrievalTool, catalog, fanout, stallPolicy, dedupPolicy, null);
     }
 
     
@@ -328,12 +307,11 @@ public class ReActRunner {
         // are per-run state, a mid-run switch would mean nothing anyway).
         final StallFingerprintGuard stallGuard = stallPolicy == null ? null
                 : new StallFingerprintGuard(stallPolicy.blockAfterAttempts());
-        // Same-call replay : one guard per run, the K8 switch is read at
-        // run start (the served map is per-run state, a mid-run switch would
-        // mean nothing anyway). Failures never enter it — they stay on the
-        // stall-reflection route so the strategy-change frame keeps firing.
-        final SameCallReplayGuard dedupGuard = dedupPolicy == null || !dedupPolicy.enabled()
-                ? null : new SameCallReplayGuard();
+        // Same-call replay: one guard per run (the served map is per-run
+        // state, armed unconditionally since the switch retired). Failures
+        // never enter it: they stay on the stall-reflection route so the
+        // strategy-change frame keeps firing.
+        final SameCallReplayGuard dedupGuard = new SameCallReplayGuard();
         // Empty-result convergence : one guard per run, the K8 bar is read at
         // run start. Once it fires the tool list closes for the rest of the
         // turn, so the next provider call can only answer - the loop never

@@ -13,9 +13,6 @@ and asserts the full wire, not just the DOM:
  the outbound prompt carries the ``|---`` separator row;
 - an HTML clipboard holding two <table> elements converts BOTH, in
  document order;
-- with the hot-update switch ai.chat.paste-table-convert.enabled pinned
- OFF (restored at case end), the same TSV stays verbatim -- raw tabs, no
- separator row (off-state honesty leg);
 - a multi-line converted paste never sends by itself, and one Enter press
  still sends exactly once (R33: paste is orthogonal to the Enter-sends
  preference).
@@ -25,29 +22,32 @@ check; the browser runs through the shared new-headless rig posture.
 """
 import json
 import re
+import time
 
+import httpx
 import pytest
 from conftest import (
-    warm_chat_route,
-    MOUNT_BUDGET_MS,
-    API_BASE,
     BASE_URL,
-    _set_sys_config_value,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
-    get_sys_config_value,
+    core_base_url,
     inject_token,
-    purge_project as _purge_project,
-    seed_project as _seed_project,
     sql_query,
+    warm_chat_route,
+)
+from conftest import (
+    purge_project as _purge_project,
+)
+from conftest import (
+    seed_project as _seed_project,
 )
 from playwright.sync_api import expect
 
-# Shares the serialized ai-chat worker group: this family pins and restores
-# the paste-table switch on the shared config plane, so it must never run
-# beside another chat spectrum that reloads the page mid-case.
+# Shares the serialized ai-chat worker group: this family reloads the chat
+# page against the shared config plane, so it must never run beside another
+# chat spectrum mid-case.
 pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
-PASTE_TABLE_KEY = "ai.chat.paste-table-convert.enabled"
 # 64x64 solid-blue PNG. Pixels matter on this leg: the booked image rides the
 # real vision read channel (tp_ai_call_log row assertion), and the provider
 # rejects either side <= 10px, so the old 1x1 placeholder degraded every read.
@@ -98,22 +98,11 @@ def _paste(page, b64=None, mime="image/png", plain=None, html=None):
     return page.evaluate(_PASTE_JS, [b64, mime if b64 else None, plain, html])
 
 
-def _open_chat(page, pid, wait_switch_read=False):
-    """Enter the chat page. With wait_switch_read the navigation response
-    window also covers the mount-time GET /configs read of the hot-update
-    paste switch: starting a paste before that lands leaves the factory
-    default governing the composer (fixture race, product unchanged)."""
+def _open_chat(page, pid):
+    """Enter the chat page (table conversion is unconditional code, so no
+    config read gates the first paste any more)."""
     inject_token(page)
-    if wait_switch_read:
-        with page.expect_response(
-                lambda r: "/configs" in r.url and "groupName" in r.url,
-                timeout=15000):
-            warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
-        # Drain the page task queue so the config promise callback (which
-        # writes the switch ref) has run before the first paste dispatch.
-        page.evaluate("() => new Promise(r => setTimeout(r, 300))")
-    else:
-        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
+    warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
     expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="chat-dock-input"]')).to_be_visible(timeout=5000)
 
@@ -127,16 +116,55 @@ def _send_and_capture_stream(page):
     return json.loads(req_info.value.post_data)
 
 
-def _pin_paste_switch(value):
-    pre = get_sys_config_value(PASTE_TABLE_KEY) or "true"
-    _set_sys_config_value(PASTE_TABLE_KEY, value)
-    return pre
+# Case-scoped visual catalogue row (model_type=3): the image-read ledger leg
+# needs one enabled visual row, while the slot baseline deliberately keeps
+# none (the appauto popup spectrum asserts the no-row refusal face). The row
+# is created for this case only and deleted at case end. base_url and the
+# stored credential are copied from the default generation row, so the same
+# deployment gateway answers with the real vision model and no plaintext key
+# ever touches the test surface.
+VISION_ROW_NAME = "pasteimg-vision-{}"
+VISION_MODEL_NAME = "qwen3.8-flash"
+
+
+def _book_vision_row(uniq):
+    """Insert the case-scoped type-3 catalogue row and wait until the
+    internal briefs door (the exact read side ProjectLlmRouter uses) answers
+    with it, so a hidden cache cannot decide the ledger leg instead of the
+    product."""
+    name = VISION_ROW_NAME.format(uniq)
+    sql_query(
+        "INSERT INTO tp_llm_config (name, provider, model_name, api_key, base_url,"
+        " status, is_default, model_type, description)"
+        f" SELECT '{name}', provider, '{VISION_MODEL_NAME}', api_key, base_url,"
+        " 1, 0, 3, 'case-scoped visual catalogue row'"
+        " FROM tp_llm_config WHERE model_type = 1 AND is_default = 1"
+        " AND status = 1 LIMIT 1")
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        try:
+            body = httpx.get(f"{core_base_url()}/internal/llm-configs/briefs",
+                             params={"modelType": 3}, timeout=5).json()
+            if any(b.get("modelName") == VISION_MODEL_NAME
+                   for b in (body.get("data") or [])):
+                return name
+        except (httpx.HTTPError, ValueError):
+            pass
+        time.sleep(2)
+    _drop_vision_row(name)
+    pytest.fail(f"visual catalogue row {name} never became visible "
+                "on /internal/llm-configs/briefs within 60s")
+
+
+def _drop_vision_row(name):
+    sql_query(f"DELETE FROM tp_llm_config WHERE name = '{name}'")
 
 
 def test_pasted_image_rides_shared_upload_door_and_stream_payload(
         page, collectors, api_client, uniq):
     """Screenshot bytes pasted in: ready chip + server-issued pair on /stream."""
     pid = _seed_project(api_client, uniq, "PASTEIMG")
+    vision_row = _book_vision_row(uniq)
     try:
         _open_chat(page, pid)
         with page.expect_response(
@@ -163,18 +191,30 @@ def test_pasted_image_rides_shared_upload_door_and_stream_payload(
         turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
         expect(turn).to_contain_text(re.compile(r"\S"), timeout=MOUNT_BUDGET_MS)
 
-        # Booking evidence for the replay ledger : the read
-        # channel really opened the pasted picture -- a tp_ai_call_log row of
-        # the image-read function stands for this scratch project. Same-door
-        # posture as the picker spectrum, hard assertion, never conditional.
-        read_rows = int(sql_query(
-            "SELECT count(*) FROM tp_ai_call_log WHERE function = '对话用户图读图' "
-            f"AND project_id = {pid}"))
+        # Booking evidence for the replay ledger: the read channel really
+        # opened the pasted picture -- a tp_ai_call_log row of the image-read
+        # function stands for this scratch project. The run ledger is booked
+        # inside the consumer's final transaction, which commits seconds after
+        # the rendered turn lands, so the count is polled with a bounded wait
+        # (same deadline posture as _book_vision_row): joining the async commit
+        # before asserting, never racing it -- racing let teardown delete the
+        # session mid-transaction and roll the booking away (id gaps in
+        # tp_ai_call_log proved the rollback, not a lost call).
+        deadline = time.time() + 60
+        read_rows = 0
+        while time.time() < deadline:
+            read_rows = int(sql_query(
+                "SELECT count(*) FROM tp_ai_call_log WHERE function = '对话用户图读图' "  # no-cjk-keep: business data literal (the call-log function label the product books, not screen text)
+                f"AND project_id = {pid}"))
+            if read_rows >= 1:
+                break
+            time.sleep(2)
         assert read_rows >= 1, \
             f"pasted image must book an image-read call log row, rows={read_rows}"
 
         assert_no_errors(collectors, "pasted image rides the shared door")
     finally:
+        _drop_vision_row(vision_row)
         _purge_project(api_client, pid)
         sql_query(f"DELETE FROM tp_ai_call_log WHERE project_id = {pid}")
 
@@ -217,38 +257,6 @@ def test_pasted_html_tables_convert_in_document_order(page, collectors, api_clie
         assert "<table" not in text and "前置说明" in text
         assert_no_errors(collectors, "html tables convert in document order")
     finally:
-        _purge_project(api_client, pid)
-
-
-def test_switch_off_pastes_verbatim(page, collectors, api_client, uniq):
-    """Off state = raw tabs, zero conversion (the honesty leg of the switch).
-
-    Two legs, because a synthetic ClipboardEvent never runs the browser's
-    default paste: the CONTRACT leg asserts the handler did not consume the
-    event and rewrote nothing (defaultPrevented false, composer untouched);
-    the TRUSTED leg drives a real clipboard write + Ctrl+V so the actual
-    default-paste path lands the raw TSV with tabs intact.
-    """
-    pid = _seed_project(api_client, uniq, "PASTEOFF")
-    pre = _pin_paste_switch("false")
-    try:
-        _open_chat(page, pid, wait_switch_read=True)
-        inp = page.locator('[data-test="chat-dock-input"]')
-        prevented = _paste(page, plain=TSV_CLIPBOARD)
-        assert prevented is False, \
-            "off state must leave the paste to the browser default"
-        expect(inp).to_have_value("", timeout=2000)
-        page.context.grant_permissions(
-            ["clipboard-read", "clipboard-write"], origin=BASE_URL)
-        inp.click()
-        page.evaluate("async (t) => navigator.clipboard.writeText(t)",
-                      TSV_CLIPBOARD)
-        inp.press("Control+v")
-        expect(inp).to_have_value(TSV_CLIPBOARD, timeout=5000)
-        assert "| ---" not in inp.input_value()
-        assert_no_errors(collectors, "switch off keeps the paste verbatim")
-    finally:
-        _set_sys_config_value(PASTE_TABLE_KEY, pre)
         _purge_project(api_client, pid)
 
 

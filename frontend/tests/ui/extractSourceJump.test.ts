@@ -103,15 +103,17 @@ describe('chapter label opens the source through the single viewer door (T583 �
   })
 })
 
-describe('unanchored rows are flagged before confirm, with the switch key named (T585 slice 3)', () => {
+describe('unanchored rows are flagged before confirm with the hold reason named', () => {
   it('pending-anchor tag renders only for rows without a chunkId and no stored id', () => {
     expect(dialogRaw).toMatch(/data-test="extract-anchor-pending"/)
     expect(dialogRaw).toMatch(/v-else-if="row\.chunkId == null"/)
   })
 
-  it('both locales name the hot-updatable anchor switch key literally', () => {
-    expect(zhRaw).toMatch(/extractAnchorPendingTip[^\n]*ai\.doc\.anchor-required\.enabled/)
-    expect(enRaw).toMatch(/extractAnchorPendingTip[^\n]*ai\.doc\.anchor-required\.enabled/)
+  it('both locales define the pending-anchor tip and no longer name the retired switch key', () => {
+    expect(zhRaw).toMatch(/extractAnchorPendingTip[^\n]*查看原文/)  // no-cjk-keep: locale assertion target
+    expect(zhRaw).not.toMatch(/extractAnchorPendingTip[^\n]*anchor-required/)
+    expect(enRaw).toMatch(/extractAnchorPendingTip[^\n]*source text/)
+    expect(enRaw).not.toMatch(/extractAnchorPendingTip[^\n]*anchor-required/)
   })
 })
 

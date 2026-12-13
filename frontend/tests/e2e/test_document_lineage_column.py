@@ -3,6 +3,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, assert_no_errors, inject_user_token, MOUNT_BUDGET_MS
+from conftest import click_after_mount
 
 
 def _mk_project(api, uniq):
@@ -65,7 +66,7 @@ def test_lineage_column_scale_and_group_ordinal(page, collectors, api_client, un
     pager = page.locator('[data-test="doc-pagination"]')
     expect(pager).to_be_visible()
     expect(pager.locator(".el-pager li")).to_have_count(2)
-    pager.locator(".el-pager li", has_text="2").first.click()
+    click_after_mount(pager.locator(".el-pager li", has_text="2").first)
     expect(rows).to_have_count(12, timeout=MOUNT_BUDGET_MS)
     # The lineage pair left page 1: zero occurrences is itself the assertion.
     expect(page.locator('[data-test="doc-table"] .el-tag:has-text("版（共")')).to_have_count(0)

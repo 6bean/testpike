@@ -1,8 +1,6 @@
 package com.sixbean.testpike.core.script.domain.component;
 
 import com.sixbean.testpike.common.exception.ServiceException;
-import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
-import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,9 +22,7 @@ class ScriptStyleGateRefusalKeysTest {
 
     @Test
     void styleViolationCarriesStableKeyAndDetail() {
-        ConfigCacheHolder holder = new ConfigCacheHolder();
-        holder.put("script.style-gate.enabled", "1");
-        ScriptStyleGate gate = new ScriptStyleGate(new SystemConfigReader(holder));
+        ScriptStyleGate gate = new ScriptStyleGate();
 
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> gate.check(2, VIOLATING));

@@ -4,6 +4,7 @@ from playwright.sync_api import expect
 
 from conftest import BASE_URL, add_member, assert_no_errors, mk_tester, sql_query
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 
 
 PWD = "Test@12345"
@@ -31,7 +32,7 @@ def _member_row(page, nick):
 def _open_members_tab(page, pid):
     page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
     expect(page.locator('.el-tabs__item:has-text("成员管理")')).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
-    page.click('.el-tabs__item:has-text("成员管理")')
+    click_after_mount(page.locator('.el-tabs__item:has-text("成员管理")'))  # no-cjk-keep: rendered UI text is the assertion target
     page.wait_for_selector('[data-test="member-table"]', timeout=MOUNT_BUDGET_MS)
 
 

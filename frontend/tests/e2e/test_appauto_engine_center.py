@@ -9,8 +9,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+API = API_BASE
 
 
 def sql(q):
@@ -83,7 +83,11 @@ def test_appauto_engine_center_page(page, collectors):
         expect(page.locator('[data-test="engine-center-skeleton"]')).to_be_hidden(timeout=15000)
         cb = page.locator('[data-test="engine-center-show-disabled"]')
         expect(cb).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        cb.locator("input").check()
+        # Element Plus keeps the native input visually hidden (Playwright routes
+        # check() through the label); the shared helper's visibility pre-check
+        # cannot settle on this shape and a raw wrapper click can be swallowed by
+        # overlay hit-targets, so this one position rides the registered exemption.
+        cb.locator("input").check()  # tp-first-input-exempt: EP hidden native input label routing
         expect(cb.locator("input")).to_be_checked()
         expect(page.locator('[data-test="engine-card-HYPIUM"]')).to_contain_text(new_name, timeout=8000)
         page.locator('[data-test="engine-card-HYPIUM"] [data-test="engine-manage-btn"]').click()
@@ -121,7 +125,7 @@ def test_appauto_engine_center_page(page, collectors):
         else:
             expect(note).to_contain_text("ai.appauto.env-doctor")
         expect(page.locator('[data-test="engine-health-caliber"]')).to_contain_text("覆盖缺口")
-        resp = api.get("/api/v1/appauto/engines/health", params={"includeDisabled": "true"})
+        resp = api.get("/appauto/engines/health", params={"includeDisabled": "true"})
         assert resp.status_code == 200, f"体检口响应码异常: {resp.status_code}"
         rows = resp.json()["data"]
         codes = {r["code"] for r in rows}
@@ -134,10 +138,10 @@ def test_appauto_engine_center_page(page, collectors):
 
         assert_no_errors(collectors, "appauto engine center page")
     finally:
-        api.put("/api/v1/appauto/engines/HYPIUM", json={
+        api.put("/appauto/engines/HYPIUM", json={
             "name": s_name, "defaultPriority": int(s_prio),
             "installDocUrl": s_doc or None, "status": int(s_status)})
-        api.put("/api/v1/appauto/platforms/ANDROID", json={"note": p_note0 or None, "status": 1})
+        api.put("/appauto/platforms/ANDROID", json={"note": p_note0 or None, "status": 1})
         assert sql("SELECT name, default_priority, status FROM tp_appauto_engine WHERE code='HYPIUM'") \
             == f"{s_name}|{s_prio}|{s_status}", "引擎行复原失败=目录被污染"
         assert sql("SELECT COALESCE(note,'') FROM tp_appauto_platform WHERE code='ANDROID'") == p_note0, \

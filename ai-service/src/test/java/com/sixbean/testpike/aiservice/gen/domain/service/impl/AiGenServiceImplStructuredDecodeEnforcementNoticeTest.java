@@ -3,7 +3,6 @@ package com.sixbean.testpike.aiservice.gen.domain.service.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.gen.domain.component.CaseJsonParser;
 import com.sixbean.testpike.aiservice.gen.domain.component.CoverageChecker;
-import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
 import com.sixbean.testpike.aiservice.gen.domain.component.PriorityRule;
 import com.sixbean.testpike.aiservice.gen.domain.component.ScriptLimitResolver;
 import com.sixbean.testpike.aiservice.gen.domain.component.SelfCheckValidator;
@@ -31,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -100,8 +101,10 @@ class AiGenServiceImplStructuredDecodeEnforcementNoticeTest {
                 new CoreGateway.ProjectBrief(PROJECT_ID, "notice", "zh-CN", 0));
         when(coreGateway.createCase(eq(OPERATOR_ID), any())).thenReturn(
                 Map.of("id", NEW_CASE_ID, "caseNo", "TC-notice-911"));
+        // R87-C: the door retired; the literal is the retired row's shape
+        // (residual table row must find no reader).
         when(coreGateway.getSysConfig(any())).thenAnswer(inv ->
-                GenStructuredOutput.GATE_KEY.equals(inv.getArgument(0)) ? gateRaw : null);
+                "ai.gen.structured-output.enabled".equals(inv.getArgument(0)) ? gateRaw : null);
         int[] stage2Idx = {0};
         when(llmChain.chatHandle(any(), eq(PROJECT_ID), any(LlmFallbackNotice.class)))
                 .thenAnswer(inv -> {
@@ -157,16 +160,23 @@ class AiGenServiceImplStructuredDecodeEnforcementNoticeTest {
         }
     }
 
+    /**
+     * R87-C retirement probe (both directions): a residual off row for the
+     * retired key may still sit in tp_sys_config, yet no reader may consult
+     * it — the capable endpoint keeps the schema block on the wire and the
+     * key stays untouched.
+     */
     @Test
-    void staysSilentWhenGateOffSoNothingWasMounted() {
+    void residualRetiredOffRowIsNeverReadAndBlockStillRides() {
         lastStage1Draft = STAGE1_SHAPE_BREAKING;
         try (LogbackSink sink = LogbackSink.attach(AiGenServiceImpl.class)) {
             stubRouting("0");
             assertThrows(ServiceException.class, () -> service.generate(message()));
-            assertEquals(List.of(), stage1Mounted.stream().filter(Boolean::booleanValue).toList(),
-                    "gate off must leave the request byte-identical (no block)");
-            assertEquals(0, sink.warnsContaining(NOTICE_MARK).size(),
-                    "no mount, no notice: " + sink.warns());
+            assertTrue(stage1Mounted.contains(Boolean.TRUE),
+                    "a residual off row of the retired key must not restore the legacy shape");
+            verify(coreGateway, never()).getSysConfig("ai.gen.structured-output.enabled");
+            assertEquals(1, sink.warnsContaining(NOTICE_MARK).size(),
+                    "mounted-but-unenforced still gets exactly one notice: " + sink.warns());
         }
     }
 }

@@ -6,43 +6,34 @@
   "pagination-bar",
   "toolbar"
  ],
- "pages": {},
- "pending": {},
+ "pages": {
+  "src/views/token/ApiTokenView.vue": [
+   [
+    "S-14",
+    "page-level dialog/drawer size \"420px\" is not a theme tier (width rides class tp-dialog--sm|md|lg|xl; exempt: tp-dialog-exempt + reason)",
+    243
+   ]
+  ]
+ },
+ "pending": {
+  "src/views/token/ApiTokenView.vue": [
+   [
+    "S-14",
+    "page-level dialog/drawer size \"420px\" is not a theme tier (width rides class tp-dialog--sm|md|lg|xl; exempt: tp-dialog-exempt + reason)"
+   ]
+  ]
+ },
  "rules": {},
  "pages_new": {},
  "new_violations": 0,
- "pending_count": 0,
+ "pending_count": 1,
  "fb3_merge_candidates": {},
  "fb4_touch_reconcile": {
   "armed": true,
   "touched": [
-   "components/AssignableMemberOptions.vue",
-   "composables/useReviewLock.ts",
-   "docs/.ui-audit-struct.json",
-   "docs/change-eval/公开仓库issue摄取台账.md",
    "docs/parallel_chain_state_ledger.json",
-   "docs/parallel_readiness_registry.json",
-   "docs/parallel_requests.jsonl",
-   "frontend/tests/e2e/test_appauto_case_editor.py",
-   "frontend/tests/e2e/test_case_edit_full_fields.py",
-   "frontend/tests/ui/caseEditFormSingleSource.test.ts",
-   "frontend/tests/ui/selectorSearchabilityDigest.test.ts",
-   "src/components/CaseEditForm.vue",
-   "src/main/java/com/sixbean/testpike/core/cases/domain/service/CaseServiceImpl.java",
-   "src/main/java/com/sixbean/testpike/core/llmconfig/domain/component/LlmConfigEmbeddingSeedInitializer.java",
-   "src/test/java/com/sixbean/testpike/core/cases/domain/service/CaseServiceTest.java",
-   "src/test/java/com/sixbean/testpike/core/llmconfig/domain/component/LlmConfigEmbeddingSeedInitializerTest.java",
-   "src/test/java/com/sixbean/testpike/core/llmconfig/domain/service/LlmConfigEmbeddingRouteTest.java",
-   "src/test/java/com/sixbean/testpike/core/support/LlmConfigSharedDbFixture.java",
-   "src/utils/caseEditForm.ts",
-   "src/utils/locales/en-US.ts",
-   "src/utils/locales/zh-CN.ts",
-   "src/views/case/CaseDetailView.vue",
-   "src/views/case/CaseListView.vue",
-   "tools/ensure_baseline.py",
-   "tools/vision_score_golden_pack_faces.py",
-   "tools/vision_score_llm_config_faces.py",
-   "utils/projectMembers.ts"
+   "tools/locale_clause_gate.py",
+   "tools/user_baseline_sweep_gate.py"
   ],
   "violations": [],
   "deferred": [],

@@ -1,7 +1,6 @@
 package com.sixbean.testpike.aiservice.gen.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.gen.domain.component.CaseJsonParser;
-import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
@@ -80,7 +79,6 @@ class GenBudgetGateWiringTest {
     void wireInfrastructure() {
         when(llmRouter.route(PROJECT_ID)).thenReturn(GenWiringHarness.ENDPOINT);
         when(coreGateway.getSysConfig(any())).thenReturn(null);
-        when(coreGateway.getSysConfig(GenStructuredOutput.GATE_KEY)).thenReturn("0");
         when(coreGateway.getCase(CASE_ID)).thenReturn(caseRow());
         when(coreGateway.getProject(PROJECT_ID)).thenReturn(
                 new CoreGateway.ProjectBrief(PROJECT_ID, "budget-gate", "zh-CN", 0));
@@ -240,6 +238,10 @@ class GenBudgetGateWiringTest {
                         .ScriptLimitResolver(coreGateway),
                 null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null);
+        // The overflow-owning claim needs the block genuinely absent from the
+        // wire: the capability row opt-out is the single lever since the
+        // door retired (a refusal would otherwise add its strip-and-retry send).
+        when(llmRouter.route(PROJECT_ID)).thenReturn(GenWiringHarness.ENDPOINT_NO_SCHEMA);
         ServiceException overflow = new ServiceException(
                 "上游模型调用失败（HTTP 400）context length exceeded",
                 BizErrorCode.AI_PROMPT_TOO_LARGE);

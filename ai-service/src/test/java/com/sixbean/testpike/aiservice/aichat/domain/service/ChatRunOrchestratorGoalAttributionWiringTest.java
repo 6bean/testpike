@@ -45,9 +45,9 @@ import static org.mockito.Mockito.when;
  * <li>no frame → fail-safe: the loop does not auto-carry (continuity may
  * be lost, correctness may not be polluted); the ledger itself stays
  * </ul>
- * The guard only exists while its factory-on gate is open — with the switch
- * closed the loop keeps the exact legacy posture (carries without asking
- * the answer for a frame).
+ * The guard is always on (R87-C retirement: the governance row is gone and
+ * every path performs zero config reads for it — the retired-key probes
+ * pin exactly that).
  */
 class ChatRunOrchestratorGoalAttributionWiringTest {
 
@@ -79,6 +79,7 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
         orchestrator.run(RUN);
         verify(runner, times(2)).runStreaming(any(), eq(3L), any(), eq(7L), isNull(),
                 isNull(), anyLong(),  any(ReActStreamSink.class));
+        verify(gateway, never()).getSysConfig("ai.chat.goal-attribution.enabled");
     }
 
     @Test
@@ -118,19 +119,7 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
     }
 
     @Test
-    void closedGateRestoresTheExactLegacyCarryPosture() {
-        when(gateway.getSysConfig(GoalAttributionGate.KEY_ENABLED)).thenReturn("false");
-        when(gateway.getSysConfig("ai.chat.goal.max-auto-batches")).thenReturn("1");
-        ChatRunOrchestrator orchestrator = harness();
-        initialAnswer("Answer: legacy-style reply without an attribution line");
-        stubLedgerReads(jdbc, List.of(OPEN_STEPS));
-        orchestrator.run(RUN);
-        verify(runner, times(2)).runStreaming(any(), eq(3L), any(), eq(7L), isNull(),
-                isNull(), anyLong(),  any(ReActStreamSink.class));
-    }
-
-    @Test
-    void attributionClauseRidesTheSystemHeadWhileTheGateIsOpen() {
+    void attributionClauseAlwaysRidesTheSystemHeadWithZeroConfigReads() {
         when(gateway.promptTemplateLatestByStatus(GoalAttributionGate.TEMPLATE_NAME,
                 GoalAttributionGate.TEMPLATE_DOMAIN, GoalAttributionGate.PUBLISHED_STATUS))
                 .thenReturn(null);
@@ -143,19 +132,6 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
                 any(), any(), anyLong(),  any(ReActStreamSink.class));
         assertTrue(requests.getAllValues().get(0).messages().get(0).textContent()
                 .contains("【目标归属】"), "head must instruct the self-report frame"); // no-cjk-keep: frame token the english clause must still expose verbatim
-    }
-
-    @Test
-    void closedGateInjectsNoClause() {
-        when(gateway.getSysConfig(GoalAttributionGate.KEY_ENABLED)).thenReturn("false");
-        ChatRunOrchestrator orchestrator = harness();
-        stubLedgerReads(jdbc, List.of());
-        ArgumentCaptor<ChatCompletionRequest> requests =
-                ArgumentCaptor.forClass(ChatCompletionRequest.class);
-        orchestrator.run(RUN);
-        verify(runner, atLeastOnce()).runStreaming(requests.capture(), anyLong(), any(), anyLong(),
-                any(), any(), anyLong(),  any(ReActStreamSink.class));
-        assertTrue(!requests.getAllValues().get(0).messages().get(0).textContent()
-                .contains("【目标归属】")); // no-cjk-keep: negative pin that the closed gate omits the frame token
+        verify(gateway, never()).getSysConfig("ai.chat.goal-attribution.enabled");
     }
 }

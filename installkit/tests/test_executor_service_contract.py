@@ -64,7 +64,7 @@ def test_executor_surface_bakes_no_credentials():
         assert secret not in svc_dump, f"{secret} must stay a shipped default, not a value"
     df = DOCKERFILE_EXECUTOR.read_text(encoding="utf-8")
     assert not re.search(r"COPY[^\n]*\.env", df), "no env file may be copied into the image"
-    assert "testpike/executor:${TP_IMAGE_TAG:-local}" in block
+    assert "${TP_IMAGE_PREFIX:-testpike}/executor:${TP_IMAGE_TAG:-local}" in block
 
 
 def test_executor_dockerfile_is_layered_nonroot_and_pip_pinned_to_requirements():
