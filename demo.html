@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>testPike in 90 seconds — requirement docs to executed tests</title>
+<meta name="description" content="A 90-second walkthrough of the testPike closed loop: requirement document, AI case generation with a cost estimate, review workbench, real browser execution, report.">
+<link rel="canonical" href="https://6bean.github.io/testpike/demo.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="testPike">
+<meta property="og:title" content="testPike in 90 seconds">
+<meta property="og:description" content="Requirement docs to executed tests: generation with a cost estimate, review workbench, real browser runs, report. Runs offline on a built-in mock LLM.">
+<meta property="og:url" content="https://6bean.github.io/testpike/demo.html">
+<meta property="og:image" content="https://6bean.github.io/testpike/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="testPike in 90 seconds">
+<meta name="twitter:description" content="Requirement docs to executed tests, on real browsers. Runs offline on a built-in mock LLM.">
+<meta name="twitter:image" content="https://6bean.github.io/testpike/social-preview.png">
+<link rel="icon" href="favicon.png">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--ink:#e6edf3;--muted:#8b949e;--acc:#3b82f6;--line:#2d333b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 -apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:0 20px}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+header{display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid var(--line)}
+.logo{font-size:20px;font-weight:700}.logo b{color:var(--acc)}
+h1{font-size:30px;line-height:1.25;margin:36px 0 8px}
+.sub{color:var(--muted);margin:0 0 26px;font-size:17px}
+.shot{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.shot img{display:block;width:100%;height:auto}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:26px 0}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.step b{display:block;margin-bottom:6px}
+.step span{color:var(--muted);font-size:14px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;overflow:auto;font-size:14px}
+h2{font-size:20px;margin:34px 0 12px}
+ul.two{columns:2;column-gap:28px;padding-left:18px;color:var(--muted);font-size:15px}
+footer{border-top:1px solid var(--line);margin:40px 0 60px;padding-top:16px;color:var(--muted);font-size:14px}
+.zh{color:var(--muted);font-size:15px;border-left:2px solid var(--line);padding-left:14px;margin:22px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="logo">test<b>Pike</b></div>
+  <a href="https://github.com/6bean/testpike">github.com/6bean/testpike</a>
+</header>
+
+<h1>The closed loop, in 90 seconds</h1>
+<p class="sub">A requirement document goes in. Reviewable cases, executable scripts, real browser runs and a
+report come out — and every review and failure feeds the next generation.</p>
+
+<div class="shot">
+  <img src="demo.gif" alt="testPike walkthrough: requirement ledger, AI generation with a cost estimate, review workbench, execution center, report" loading="eager">
+</div>
+
+<h2>What the walkthrough shows</h2>
+<div class="steps">
+  <div class="step"><b>1. Evidence-anchored extraction</b><span>Requirement points are lifted from the uploaded document with a link back to the source passage, so a reviewer can check the claim instead of trusting it.</span></div>
+  <div class="step"><b>2. Generation with a cost estimate</b><span>Each generation states the token cost up front and waits for a confirmation, so volume never surprises the budget.</span></div>
+  <div class="step"><b>3. Review workbench</b><span>Cases arrive pending review with steps, data and expected results editable in place; approval is a gate, not a formality.</span></div>
+  <div class="step"><b>4. Real execution</b><span>Approved scripts run on Playwright against a real browser, on API endpoints, on Android devices or on a load engine — not simulated.</span></div>
+</div>
+
+<h2>Run it yourself</h2>
+<p class="sub">Published images, no JDK, Node or Maven needed:</p>
+<pre>cp .env.example .env
+TP_IMAGE_PREFIX=ghcr.io/6bean/testpike TP_IMAGE_TAG=latest \
+  docker compose --profile app up -d</pre>
+<p class="sub">Console: <code>http://localhost:18080</code>. Built-in mock LLM on by default, so nothing calls out
+to a paid provider unless you point it at one.</p>
+
+<h2>What ships in one console</h2>
+<ul class="two">
+  <li>Requirements &amp; AI cases</li>
+  <li>Review workbench with versioning</li>
+  <li>API testing, auth and signature presets</li>
+  <li>Contract mocks from OpenAPI</li>
+  <li>App automation on real devices</li>
+  <li>Performance: k6, Gatling, JMeter</li>
+  <li>Executor cluster with self-heal</li>
+  <li>Reports, defects, cost ledger</li>
+</ul>
+
+<div class="zh">
+  <strong>中文一句话：</strong>把需求文档变成可评审、可执行的测试用例，在真实浏览器、真机与压测引擎上跑完，
+  再从每次评审和失败里学习。内置离线大模型模拟器，装好即用，不需要任何外部 API Key。
+</div>
+
+<footer>
+  Apache-2.0 · <a href="https://github.com/6bean/testpike">source</a> ·
+  <a href="https://github.com/6bean/testpike/releases">releases</a> ·
+  <a href="https://github.com/6bean/testpike/issues">issues</a>
+</footer>
+</div>
+</body>
+</html>
