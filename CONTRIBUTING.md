@@ -18,6 +18,35 @@ The fastest path is the guided installer: see `INSTALL.md` (English) or
 Java 21, Maven (wrapper included), Node 20+, Python 3.11+, PostgreSQL 15+,
 Redis, and Docker for the executor stack.
 
+## Where to start
+
+Pick an issue labelled [`good first issue`](https://github.com/6bean/testpike/labels/good%20first%20issue).
+Three kinds of work need no deep tour of the codebase, and they are the ones most often
+merged within a day:
+
+- **Docs** — a wrong command, a missing step, or a section the Chinese copy lacks
+  (`README.zh-CN.md`, `INSTALL.zh-CN.md`). One file, checked by reading it.
+- **i18n** — a missing label, a sentence still in English in `frontend/`, a character that
+  breaks a layout. Say which screen and which locale.
+- **Tests** — a branch nothing covers yet. Open the class, look for the `catch` or the early
+  return with no test, and write the one that would fail if it were deleted.
+
+Run one module instead of the whole reactor. A fresh clone needs the shared module in the
+local repository first, or the module build stops with
+`Could not find artifact com.sixbean.testpike:testpike-common`:
+
+    ./mvnw -pl common install -DskipTests
+    ./mvnw -pl core test
+    ./mvnw -pl mock-server test
+
+`core` is the domain, `mock-server` the smallest module that exercises HTTP. Once `common`
+is installed, the last two lines run on their own.
+
+A pull request needs the **CI** workflow green: it runs the same Maven build, the frontend
+checks and the style rules listed under [Ground rules](#ground-rules-the-ci-enforces).
+The workflow file is [`.github/workflows/ci.yml`](.github/workflows/ci.yml); open the
+failed job's log before asking for a review.
+
 ## Ground rules the CI enforces
 
 - **Language**: source comments, commit messages and identifiers are in
