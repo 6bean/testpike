@@ -180,7 +180,7 @@ class ReActRunnerCatalogSearchWiringTest {
         assertEquals(1, result.dispatched(), "检索自身记一次派发");
     }
 
-    /** ③ Expansion consumes the deferred pool: second same search honestly misses. */
+    /** ③ Expansion consumes the deferred pool: a later overlapping search honestly misses. */
     @Test
     void expandedToolLeavesDeferredPoolForNextSearch() {
         stubCatalogKeys();
@@ -189,7 +189,10 @@ class ReActRunnerCatalogSearchWiringTest {
                 item(12, "ext_detail", "{\"type\":\"object\"}")));
         scriptChain();
         script.add(toolCall(new LlmToolCall("c1", FcToolCatalog.NAME, "{\"query\":\"ext\"}")));
-        script.add(toolCall(new LlmToolCall("c2", FcToolCatalog.NAME, "{\"query\":\"ext\"}")));
+        // A byte-identical second call is answered by the same-call replay
+        // guard instead of running again, so the pool invariant is observed
+        // through a different query that overlaps the expanded tool's name.
+        script.add(toolCall(new LlmToolCall("c2", FcToolCatalog.NAME, "{\"query\":\"detail\"}")));
         script.add(finalAnswer("已常驻无需再检索"));
 
         var result = runner().run(baseRequest(), PROJECT_ID, null, ACTOR_ID, TASK_ID, null);
