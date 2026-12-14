@@ -1292,8 +1292,27 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
             return new ArrayList<>();
         }
         try {
-            return objectMapper.readValue(json, new TypeReference<List<ExtractionItem>>() {
-            });
+            List<ExtractionItem> raw = objectMapper.readValue(json,
+                    new TypeReference<List<ExtractionItem>>() {
+                    });
+            // Legacy preview rows may carry a chapter sentinel or a chunk-header
+            // echo written before the write boundary normalized it; normalize on
+            // the read boundary too so the preview column and confirm persistence
+            // never show or store the placeholder as a chapter label.
+            List<ExtractionItem> normalized = new ArrayList<>(raw.size());
+            for (ExtractionItem item : raw) {
+                String chapter = com.sixbean.testpike.common.util.ChapterEchoStrip
+                        .strip(item.chapter());
+                if (Objects.equals(chapter, item.chapter())) {
+                    normalized.add(item);
+                    continue;
+                }
+                normalized.add(new ExtractionItem(item.id(), item.title(),
+                        item.acceptanceCriteria(), chapter, item.confidence(), item.selected(),
+                        item.requirementId(), item.evidence(), item.chunkId(),
+                        item.anchorSources(), item.ambiguity(), item.conflict()));
+            }
+            return normalized;
         } catch (Exception e) {
             log.warn("F2 extraction_json deserialization failed, treated as an empty preview: {}", e.toString());
             return new ArrayList<>();

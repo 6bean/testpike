@@ -84,7 +84,10 @@ class AiDomainPermissionWiringTest {
                 Long.class, MultipartFile.class),
                 "上传=需求输入写路径（assertCanWriteRequirement 角色闸）");
         assertNull(permOf(DocumentController.class, "get", long.class), "文档详情=成员只读路径");
-        assertNull(permOf(DocumentController.class, "delete", long.class), "删除=需求输入写路径");
+        assertNull(permOf(DocumentController.class, "delete", long.class,
+                Boolean.class, Boolean.class), "delete document = requirement-input write path");
+        assertNull(permOf(DocumentController.class, "deletionImpact", long.class),
+                "delete impact preview = member read path");
         assertNull(permOf(DocumentController.class, "extract", long.class, ExtractRequest.class),
                 "提取提交=F2 RUN 族命中集双向不等禁挂");
         assertNull(permOf(DocumentController.class, "extraction", long.class, int.class, int.class),
@@ -141,6 +144,7 @@ class AiDomainPermissionWiringTest {
                 {"POST", "/api/v1/ai/documents"},
                 {"GET", "/api/v1/ai/documents/7"},
                 {"DELETE", "/api/v1/ai/documents/7"},
+                {"GET", "/api/v1/ai/documents/7/deletion-impact"},
                 {"POST", "/api/v1/ai/documents/7/extract"},
                 {"GET", "/api/v1/ai/documents/7/extraction"},
                 {"POST", "/api/v1/ai/documents/7/confirm-extraction"},

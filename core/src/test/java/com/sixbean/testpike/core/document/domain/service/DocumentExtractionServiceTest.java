@@ -264,6 +264,42 @@ class DocumentExtractionServiceTest {
     }
 
     @Test
+    void test_f2_preview_normalizes_chapter_sentinel_and_echo_shapes() {
+        long projectId = createProject();
+        long docId = uploadDoc(projectId);
+        extractionService.extract(1L, docId, null);
+        String token = currentExtractToken(docId);
+        extractionService.writeExtractionResult(docId, List.of(
+                new ExtractionItem(0, "sentinel row", "ac", "（无章节）", 0.9, false, null, null, 4101L), // no-cjk-keep: chapter sentinel fixture
+                new ExtractionItem(0, "echo row", "ac", "【第2块｜章节：登录模块】", 0.9, false, null, null, 4102L), // no-cjk-keep: chunk header echo fixture
+                new ExtractionItem(0, "prefix row", "ac", "（无章节）· 原型图 Q1 页面", 0.9, false, null, null, 4103L) // no-cjk-keep: sentinel prefix fixture
+        ), token);
+
+        ExtractionPreview preview = extractionService.extraction(docId, 1, 10);
+        Map<String, String> byTitle = new java.util.HashMap<>();
+        for (ExtractionItem item : preview.items()) {
+            byTitle.put(item.title(), item.chapter());
+        }
+        assertNull(byTitle.get("sentinel row"), "bare chapter sentinel must read as no chapter");
+        assertEquals("登录模块", byTitle.get("echo row"), "chunk header echo must strip to its inner chapter"); // no-cjk-keep: expected chapter fixture
+        assertEquals("原型图 Q1 页面", byTitle.get("prefix row"), // no-cjk-keep: expected chapter fixture
+                "sentinel prefix must drop while the readable suffix stays");
+
+        // Legacy rows stored before the write boundary normalizer existed read
+        // through the same normalizer on the preview boundary.
+        String sentinel = "（无章节）"; // no-cjk-keep: chapter sentinel fixture
+        String legacyJson = ("[{\"id\":1,\"title\":\"legacy row\",\"acceptanceCriteria\":\"ac\","
+                + "\"chapter\":\"%s\",\"confidence\":0.9,\"selected\":false,"
+                + "\"requirementId\":null,\"evidence\":null,\"chunkId\":4101,"
+                + "\"anchorSources\":null,\"ambiguity\":null,\"conflict\":null}]").formatted(sentinel);
+        jdbcTemplate.update("UPDATE tp_document SET extraction_json=?::jsonb WHERE id=?",
+                legacyJson, docId);
+        ExtractionPreview legacy = extractionService.extraction(docId, 1, 10);
+        assertEquals(1, legacy.items().size());
+        assertNull(legacy.items().get(0).chapter(), "legacy stored sentinel must be normalized on read");
+    }
+
+    @Test
     void test_f2_preview_echoes_image_transcribe_route() {
         long projectId = createProject();
         long docId = uploadDoc(projectId);

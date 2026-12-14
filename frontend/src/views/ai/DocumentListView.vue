@@ -586,6 +586,55 @@
         </template>
       </el-dialog>
 
+      <!-- Delete confirmation with explicit derived-asset choices: the
+           knowledge copies derived from the document always leave with it
+           (fixed checked, not uncheckable); requirement points and their
+           linked cases are the caller's call, each with its live count. -->
+      <el-dialog
+        v-model="deleteDialogVisible"
+        :title="t('document.delete')"
+        class="tp-dialog--sm"
+        data-test="doc-delete-dialog"
+      >
+        <div class="doc-delete-summary" data-test="doc-delete-summary">
+          {{ deleteTarget ? t('document.deleteConfirm', { name: deleteTarget.name, chunks: deleteTarget.chunkCount }) : '' }}
+        </div>
+        <div class="doc-delete-options">
+          <el-checkbox :model-value="true" disabled data-test="doc-delete-knowledge">
+            {{ t('document.deleteKnowledgeOption', { n: deleteImpact?.knowledgeCount ?? 0 }) }}
+          </el-checkbox>
+          <el-checkbox
+            v-model="deleteOptions.deleteRequirements"
+            :disabled="deleteImpactLoading || !deleteImpact?.requirementCount"
+            data-test="doc-delete-requirements"
+          >
+            {{ t('document.deleteRequirementOption', { n: deleteImpact?.requirementCount ?? 0 }) }}
+          </el-checkbox>
+          <el-checkbox
+            v-model="deleteOptions.deleteCases"
+            :disabled="deleteImpactLoading || !deleteImpact?.caseCount"
+            data-test="doc-delete-cases"
+          >
+            {{ t('document.deleteCaseOption', { n: deleteImpact?.caseCount ?? 0 }) }}
+          </el-checkbox>
+        </div>
+        <div class="doc-delete-note" data-test="doc-delete-auto-note">{{ t('document.deleteAutoNote') }}</div>
+        <div
+          v-if="deleteOptions.deleteRequirements && !deleteOptions.deleteCases"
+          class="doc-delete-note"
+          data-test="doc-delete-unlink-note"
+        >{{ t('document.deleteUnlinkNote') }}</div>
+        <template #footer>
+          <el-button data-test="doc-delete-cancel" @click="deleteDialogVisible = false">{{ t('document.cancel') }}</el-button>
+          <el-button
+            type="danger"
+            :loading="deleteBusy"
+            data-test="doc-delete-confirm"
+            @click="confirmRemoveDoc"
+          >{{ t('document.confirmDelete') }}</el-button>
+        </template>
+      </el-dialog>
+
       <DocSetManagerDrawer
         v-model="setManageVisible"
         :project-id="projectId"
@@ -635,7 +684,9 @@ import {
   docStatusTag,
   fmtDocSize,
   getDocument,
+  getDocumentDeletionImpact,
   isImageDocType,
+  type DocumentDeletionImpact,
   listDocuments,
   reparseDocument,
   updateDocumentCategory,
@@ -1465,22 +1516,46 @@ async function viewRequirements(row: DocumentView): Promise<void> {
     ElMessage.error(bizErrorMsg(e, t('document.viewRequirementsFail')))
   }
 }
-function removeDoc(row: DocumentView): void {
-  ElMessageBox.confirm(
-    t('document.deleteConfirm', { name: row.name, chunks: row.chunkCount }),
-    t('document.delete'),
-    { type: 'warning', confirmButtonText: t('document.confirmDelete'), cancelButtonText: t('document.cancel') },
-  )
-    .then(async () => {
-      try {
-        await deleteDocument(row.id)
-        ElMessage.success(t('document.deleteOk'))
-        await load()
-      } catch (e: unknown) {
-        ElMessage.error(bizErrorMsg(e, t('document.deleteFail')))
-      }
+const deleteDialogVisible = ref(false)
+const deleteBusy = ref(false)
+const deleteTarget = ref<DocumentView | null>(null)
+const deleteImpact = ref<DocumentDeletionImpact | null>(null)
+const deleteImpactLoading = ref(false)
+const deleteOptions = reactive({ deleteRequirements: false, deleteCases: false })
+
+async function removeDoc(row: DocumentView): Promise<void> {
+  deleteTarget.value = row
+  deleteOptions.deleteRequirements = false
+  deleteOptions.deleteCases = false
+  deleteImpact.value = null
+  deleteDialogVisible.value = true
+  deleteImpactLoading.value = true
+  try {
+    deleteImpact.value = await getDocumentDeletionImpact(row.id)
+  } catch (e: unknown) {
+    deleteImpact.value = { requirementCount: 0, caseCount: 0, knowledgeCount: 0 }
+    ElMessage.warning(bizErrorMsg(e, t('document.deleteImpactFail')))
+  } finally {
+    deleteImpactLoading.value = false
+  }
+}
+
+async function confirmRemoveDoc(): Promise<void> {
+  if (!deleteTarget.value || deleteBusy.value) return
+  deleteBusy.value = true
+  try {
+    await deleteDocument(deleteTarget.value.id, {
+      deleteRequirements: deleteOptions.deleteRequirements,
+      deleteCases: deleteOptions.deleteCases,
     })
-    .catch(() => {  })
+    ElMessage.success(t('document.deleteOk'))
+    deleteDialogVisible.value = false
+    await load()
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('document.deleteFail')))
+  } finally {
+    deleteBusy.value = false
+  }
 }
 
 onMounted(() => {
@@ -1633,5 +1708,22 @@ useKeepAliveList(async () => {
   font-size: 13px;
   color: var(--el-text-color-secondary);
   margin-bottom: 6px;
+}
+.doc-delete-summary {
+  font-size: 14px;
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+.doc-delete-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.doc-delete-note {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+  margin-top: 4px;
 }
 </style>

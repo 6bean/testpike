@@ -7,6 +7,7 @@ import com.sixbean.testpike.core.config.api.dto.ConfigInfo;
 import com.sixbean.testpike.core.config.api.dto.ConfigInput;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
+import com.sixbean.testpike.core.document.api.dto.DocumentDeletionImpact;
 import com.sixbean.testpike.core.document.api.dto.DocumentInfo;
 import com.sixbean.testpike.core.document.domain.component.ExtractionSourceId;
 import com.sixbean.testpike.core.executor.domain.component.ArtifactStorage;
@@ -79,6 +80,18 @@ class DocumentServiceTest {
         // The blanket TRUNCATE wiped concurrent chains' rows (r13 postmortem);
         // tp_audit_log and tp_doc_change_analysis ride the sweep. Audit
         // assertions still filter by object_type=document to block crosstalk.
+        if (!fixtureProjectIds.isEmpty()) {
+            String ids = fixtureProjectIds.stream().map(String::valueOf)
+                    .collect(java.util.stream.Collectors.joining(","));
+            // Knowledge ledger rows carry project_id without an FK into tp_project,
+            // so the generic FK walk cannot reach them.
+            jdbcTemplate.update("DELETE FROM tp_knowledge_hit WHERE doc_id IN"
+                    + " (SELECT id FROM tp_knowledge_doc WHERE project_id IN (" + ids + "))");
+            jdbcTemplate.update("DELETE FROM knowledge.tp_knowledge_chunk"
+                    + " WHERE (metadata->>'project_id')::bigint IN (" + ids + ")");
+            jdbcTemplate.update("DELETE FROM tp_knowledge_doc"
+                    + " WHERE project_id IN (" + ids + ")");
+        }
         SharedDbFixtureSweep.byProjectList(jdbcTemplate, fixtureProjectIds);
         fixtureProjectIds.clear();
     }
@@ -413,6 +426,177 @@ class DocumentServiceTest {
         Long docRows = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_document WHERE id = ?", Long.class, info.id());
         assertEquals(0L, docRows, "document row is gone");
+    }
+
+    @Test
+    void test_delete_always_purges_document_knowledge_copies() {
+        long projectId = createProject();
+        DocumentInfo info = documentService.upload(1L, projectId, "kb-doc.md", md(headingDoc("kb")), null);
+        long ledgerId = insertKnowledgeLedger(projectId, "TEST_SPEC", info.id(), "kb doc");
+        insertKnowledgeChunk(ledgerId, projectId);
+        jdbcTemplate.update("INSERT INTO tp_knowledge_hit (doc_id, scene) VALUES (?, 'search')", ledgerId);
+        long otherProject = createProject();
+        long otherLedger = insertKnowledgeLedger(otherProject, "TEST_SPEC", info.id(), "other project kb");
+        insertKnowledgeChunk(otherLedger, otherProject);
+        jdbcTemplate.update("INSERT INTO tp_doc_summary_cache (document_id, gen_token, blocks)"
+                + " VALUES (?, 'gen-delete-test', '[]'::jsonb)", info.id());
+        jdbcTemplate.update("INSERT INTO tp_qa_gen_job (document_id, run_token, status)"
+                + " VALUES (?, 'run-delete-test', 'DONE')", info.id());
+
+        DocumentDeletionImpact impact = documentService.deletionImpact(info.id());
+        assertEquals(1L, impact.knowledgeCount(), "impact counts this project's ledger rows only");
+
+        documentService.delete(1L, info.id());
+
+        assertEquals(0L, countById("tp_doc_summary_cache", "document_id", info.id()),
+                "document summary cache removed");
+        assertEquals(0L, countById("tp_qa_gen_job", "document_id", info.id()),
+                "document generation jobs removed");
+
+        assertEquals(0L, countById("tp_knowledge_doc", "id", ledgerId), "document knowledge ledger removed");
+        assertEquals(0L, chunkRowCount(ledgerId), "document vector chunks removed");
+        assertEquals(0L, countById("tp_knowledge_hit", "doc_id", ledgerId), "document hit rows removed");
+        assertEquals(1L, countById("tp_knowledge_doc", "id", otherLedger),
+                "a ledger of another project must stay untouched");
+    }
+
+    @Test
+    void test_delete_default_keeps_derived_requirements_and_cases() {
+        long projectId = createProject();
+        DocumentInfo info = documentService.upload(1L, projectId, "opts-keep.md", md(headingDoc("opts")), null);
+        long requirementId = insertAnchoredRequirement(projectId, info.id());
+        long caseId = insertCase(projectId);
+        jdbcTemplate.update("INSERT INTO tp_case_step (case_id, case_version, step_no, description)"
+                + " VALUES (?, 1, 1, 'step one')", caseId);
+        jdbcTemplate.update("INSERT INTO tp_case_requirement (case_id, requirement_id, created_by)"
+                + " VALUES (?, ?, 1)", caseId, requirementId);
+        long requirementLedger = insertKnowledgeLedger(projectId, "REQUIREMENT", requirementId, "req kb");
+        insertKnowledgeChunk(requirementLedger, projectId);
+
+        DocumentDeletionImpact impact = documentService.deletionImpact(info.id());
+        assertEquals(1L, impact.requirementCount(), "impact reports derived requirements");
+        assertEquals(1L, impact.caseCount(), "impact reports linked cases");
+
+        documentService.delete(1L, info.id());
+
+        assertEquals(0L, deletedFlag("tp_requirement", requirementId), "requirement stays active");
+        assertEquals(0L, deletedFlag("tp_test_case", caseId), "case stays active");
+        assertEquals(1L, countById("tp_case_requirement", "requirement_id", requirementId), "link stays");
+        assertEquals(1L, countById("tp_case_step", "case_id", caseId), "step stays");
+        assertEquals(1L, countById("tp_knowledge_doc", "id", requirementLedger),
+                "requirement knowledge stays when the requirement stays");
+    }
+
+    @Test
+    void test_delete_with_both_options_removes_requirements_cases_and_their_knowledge() {
+        long projectId = createProject();
+        DocumentInfo info = documentService.upload(1L, projectId, "opts-all.md", md(headingDoc("all")), null);
+        long requirementId = insertAnchoredRequirement(projectId, info.id());
+        long caseId = insertCase(projectId);
+        jdbcTemplate.update("INSERT INTO tp_case_step (case_id, case_version, step_no, description)"
+                + " VALUES (?, 1, 1, 'step one')", caseId);
+        jdbcTemplate.update("INSERT INTO tp_case_requirement (case_id, requirement_id, created_by)"
+                + " VALUES (?, ?, 1)", caseId, requirementId);
+        long docLedger = insertKnowledgeLedger(projectId, "TEST_SPEC", info.id(), "doc kb");
+        insertKnowledgeChunk(docLedger, projectId);
+        long requirementLedger = insertKnowledgeLedger(projectId, "REQUIREMENT", requirementId, "req kb");
+        insertKnowledgeChunk(requirementLedger, projectId);
+        long caseLedger = insertKnowledgeLedger(projectId, "TEST_CASE", caseId, "case kb");
+        insertKnowledgeChunk(caseLedger, projectId);
+
+        documentService.delete(1L, info.id(), true, true);
+
+        assertEquals(1L, deletedFlag("tp_requirement", requirementId), "requirement soft-deleted");
+        assertEquals(1L, deletedFlag("tp_test_case", caseId), "case soft-deleted");
+        assertEquals(0L, countById("tp_case_requirement", "requirement_id", requirementId),
+                "requirement/case link removed");
+        assertEquals(0L, countById("tp_knowledge_doc", "id", docLedger), "document knowledge removed");
+        assertEquals(0L, countById("tp_knowledge_doc", "id", requirementLedger),
+                "requirement knowledge removed");
+        assertEquals(0L, countById("tp_knowledge_doc", "id", caseLedger), "case knowledge removed");
+        // Steps travel with their case (kept until the recycle bin permanently purges it).
+        assertEquals(1L, countById("tp_case_step", "case_id", caseId), "step follows the soft-deleted case");
+    }
+
+    @Test
+    void test_delete_requirements_only_unlinks_kept_cases() {
+        long projectId = createProject();
+        DocumentInfo info = documentService.upload(1L, projectId, "opts-req.md", md(headingDoc("reqonly")), null);
+        long requirementId = insertAnchoredRequirement(projectId, info.id());
+        long caseId = insertCase(projectId);
+        jdbcTemplate.update("INSERT INTO tp_case_requirement (case_id, requirement_id, created_by)"
+                + " VALUES (?, ?, 1)", caseId, requirementId);
+
+        documentService.delete(1L, info.id(), true, false);
+
+        assertEquals(1L, deletedFlag("tp_requirement", requirementId), "requirement soft-deleted");
+        assertEquals(0L, deletedFlag("tp_test_case", caseId), "case stays active");
+        assertEquals(0L, countById("tp_case_requirement", "requirement_id", requirementId),
+                "link to the kept case is removed");
+    }
+
+    @Test
+    void test_delete_cases_only_keeps_requirements() {
+        long projectId = createProject();
+        DocumentInfo info = documentService.upload(1L, projectId, "opts-case.md", md(headingDoc("caseonly")), null);
+        long requirementId = insertAnchoredRequirement(projectId, info.id());
+        long caseId = insertCase(projectId);
+        jdbcTemplate.update("INSERT INTO tp_case_requirement (case_id, requirement_id, created_by)"
+                + " VALUES (?, ?, 1)", caseId, requirementId);
+
+        documentService.delete(1L, info.id(), false, true);
+
+        assertEquals(0L, deletedFlag("tp_requirement", requirementId), "requirement stays active");
+        assertEquals(1L, deletedFlag("tp_test_case", caseId), "case soft-deleted");
+        assertEquals(0L, countById("tp_case_requirement", "case_id", caseId), "link of the deleted case removed");
+    }
+
+    private long insertCase(long projectId) {
+        String caseNo = "TCDOCDEL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        Long id = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_test_case (case_no, project_id, title, source)"
+                        + " VALUES (?, ?, 'doc-derived case', 2) RETURNING id",
+                Long.class, caseNo, projectId);
+        return id == null ? 0L : id;
+    }
+
+    private long insertKnowledgeLedger(long projectId, String sourceType, long sourceRef, String title) {
+        Long id = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_knowledge_doc (project_id, pack_id, source_type, source_ref,"
+                        + " title, content, status) VALUES (?, 0, ?, ?, ?, 'content', 'ACTIVE') RETURNING id",
+                Long.class, projectId, sourceType, sourceRef, title);
+        return id == null ? 0L : id;
+    }
+
+    private void insertKnowledgeChunk(long ledgerId, long projectId) {
+        String embeddingType = jdbcTemplate.queryForObject(
+                "SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a"
+                        + " WHERE a.attrelid = 'knowledge.tp_knowledge_chunk'::regclass"
+                        + " AND a.attname = 'embedding'", String.class);
+        int dim = Integer.parseInt(embeddingType.replaceAll("\\D", ""));
+        String vector = "[" + "0,".repeat(Math.max(0, dim - 1)) + "0]";
+        jdbcTemplate.update("INSERT INTO knowledge.tp_knowledge_chunk (content, metadata, embedding)"
+                        + " VALUES (?, ?::jsonb, ?::vector)",
+                "chunk", "{\"doc_id\": " + ledgerId + ", \"project_id\": " + projectId + "}", vector);
+    }
+
+    private long countById(String table, String column, long id) {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM " + table + " WHERE " + column + " = ?", Long.class, id);
+        return count == null ? 0L : count;
+    }
+
+    private long chunkRowCount(long ledgerId) {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM knowledge.tp_knowledge_chunk"
+                        + " WHERE (metadata->>'doc_id')::bigint = ?", Long.class, ledgerId);
+        return count == null ? 0L : count;
+    }
+
+    private long deletedFlag(String table, long id) {
+        Long value = jdbcTemplate.queryForObject(
+                "SELECT deleted FROM " + table + " WHERE id = ?", Long.class, id);
+        return value == null ? -1L : value;
     }
 
     private long insertAnchoredRequirement(long projectId, long documentId) {

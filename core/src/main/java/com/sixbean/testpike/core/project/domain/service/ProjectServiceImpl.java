@@ -23,7 +23,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -41,9 +40,6 @@ public class ProjectServiceImpl implements ProjectService {
             (SELECT up.role FROM tp_user_project up
               WHERE up.project_id = p.id AND up.user_id = ?) AS viewer_role
             """;
-
- 
-    private static final int KNOWLEDGE_PURGE_BATCH = 500;
 
     private static final java.util.regex.Pattern JIRA_KEY_PATTERN =
             java.util.regex.Pattern.compile("[A-Z][A-Z0-9]{1,9}");
@@ -64,24 +60,29 @@ public class ProjectServiceImpl implements ProjectService {
     private final ProjectTemplateService projectTemplateService;
 
  /** Chat ledger cascade piece (conversation sessions/messages/frames/cards
-     *  carry the project anchor without any foreign key, so the purge list
-     *  has to name them — see ChatLedgerPurgeSupport). */
-    private final com.sixbean.testpike.core.aichat.domain.component.ChatLedgerPurgeSupport chatLedgerPurge;
+  *  carry the project anchor without any foreign key, so the purge list
+  *  has to name them — see ChatLedgerPurgeSupport). */
+ private final com.sixbean.testpike.core.aichat.domain.component.ChatLedgerPurgeSupport chatLedgerPurge;
 
-    public ProjectServiceImpl(JdbcTemplate jdbcTemplate, DeleteGuard deleteGuard,
-                              com.sixbean.testpike.core.cases.domain.component.CasePurgeSupport casePurgeSupport,
-                              com.sixbean.testpike.core.project.domain.component.ProjectRoleResolver roleResolver,
-                              com.sixbean.testpike.core.events.domain.service.CaseEventPublisher caseEventPublisher,
-                              ProjectTemplateService projectTemplateService,
-                              com.sixbean.testpike.core.aichat.domain.component.ChatLedgerPurgeSupport chatLedgerPurge) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.deleteGuard = deleteGuard;
-        this.casePurgeSupport = casePurgeSupport;
-        this.roleResolver = roleResolver;
-        this.caseEventPublisher = caseEventPublisher;
-        this.projectTemplateService = projectTemplateService;
-        this.chatLedgerPurge = chatLedgerPurge;
-    }
+ /** Knowledge ledger family cleanup (single source shared with the document delete door). */
+ private final com.sixbean.testpike.core.knowledge.domain.component.KnowledgeLedgerCleanupSupport knowledgeLedgerCleanup;
+
+ public ProjectServiceImpl(JdbcTemplate jdbcTemplate, DeleteGuard deleteGuard,
+                           com.sixbean.testpike.core.cases.domain.component.CasePurgeSupport casePurgeSupport,
+                           com.sixbean.testpike.core.project.domain.component.ProjectRoleResolver roleResolver,
+                           com.sixbean.testpike.core.events.domain.service.CaseEventPublisher caseEventPublisher,
+                           ProjectTemplateService projectTemplateService,
+                           com.sixbean.testpike.core.aichat.domain.component.ChatLedgerPurgeSupport chatLedgerPurge,
+                           com.sixbean.testpike.core.knowledge.domain.component.KnowledgeLedgerCleanupSupport knowledgeLedgerCleanup) {
+     this.jdbcTemplate = jdbcTemplate;
+     this.deleteGuard = deleteGuard;
+     this.casePurgeSupport = casePurgeSupport;
+     this.roleResolver = roleResolver;
+     this.caseEventPublisher = caseEventPublisher;
+     this.projectTemplateService = projectTemplateService;
+     this.chatLedgerPurge = chatLedgerPurge;
+     this.knowledgeLedgerCleanup = knowledgeLedgerCleanup;
+ }
 
     
     public PageResult<ProjectInfo> list(long viewerId, boolean allVisible, String keyword,
@@ -517,11 +518,9 @@ public class ProjectServiceImpl implements ProjectService {
         // 6g. Knowledge ledger family (reported 2026-12-05): tp_knowledge_doc.project_id is a
         //     plain NOT NULL column with no FK onto tp_project, and the vector rows in
         //     knowledge.tp_knowledge_chunk carry the document only through
-        //     metadata.doc_id, so a purge used to leave both behind forever (live slot:
-        //     1122 orphan documents / 1222 orphan chunk rows, and every full rebuild
-        //     re-embedding them). Chunk rows go first in bounded id batches, then the
-        //     hit ledger rows that cite these documents, then the documents themselves.
-        purgeKnowledgeLedger(projectId);
+        //     metadata.doc_id, so a purge used to leave both behind forever. The
+        //     single-source cleanup component removes chunks, hit rows and ledger rows.
+        knowledgeLedgerCleanup.purgeProject(projectId);
         // MCP knowledge sync subscriptions (ZR batch census gap): NO ACTION FKs onto
         // tp_project AND tp_mcp_server — the live slot log proved a purge of a project
         // owning a subscription dies on tp_mcp_knowledge_sync_project_id_fkey (500).
@@ -532,26 +531,6 @@ public class ProjectServiceImpl implements ProjectService {
         jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", projectId);
     }
 
-    /**
-     * Removes this project's knowledge documents, their vector rows and the hit
-     * ledger rows citing them. Batched so a project owning thousands of documents
-     * never builds an unbounded IN list.
-     */
-    private void purgeKnowledgeLedger(long projectId) {
-        List<Long> docIds = jdbcTemplate.queryForList(
-                "SELECT id FROM tp_knowledge_doc WHERE project_id = ? ORDER BY id", Long.class, projectId);
-        for (int from = 0; from < docIds.size(); from += KNOWLEDGE_PURGE_BATCH) {
-            List<Long> batch = docIds.subList(from, Math.min(from + KNOWLEDGE_PURGE_BATCH, docIds.size()));
-            String placeholders = String.join(",", Collections.nCopies(batch.size(), "?"));
-            Object[] args = batch.toArray();
-            jdbcTemplate.update("DELETE FROM knowledge.tp_knowledge_chunk"
-                    + " WHERE (metadata->>'doc_id')::bigint IN (" + placeholders + ")", args);
-            jdbcTemplate.update("DELETE FROM tp_knowledge_hit WHERE doc_id IN (" + placeholders + ")", args);
-        }
-        jdbcTemplate.update("DELETE FROM tp_knowledge_doc WHERE project_id = ?", projectId);
-    }
-
-    
     public boolean exists(long projectId) {
         Long count = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_project WHERE id = ?", Long.class, projectId);

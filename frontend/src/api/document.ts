@@ -219,8 +219,31 @@ export function uploadDocumentsBatch(
 }
 
 
-export function deleteDocument(id: number): Promise<void> {
-  return request({ url: `/ai/documents/${id}`, method: 'delete' })
+/** Impact preview shown in the delete dialog (counts of derived assets). */
+export interface DocumentDeletionImpact {
+  requirementCount: number
+  caseCount: number
+  knowledgeCount: number
+}
+
+export function getDocumentDeletionImpact(id: number): Promise<DocumentDeletionImpact> {
+  return request({ url: `/ai/documents/${id}/deletion-impact`, method: 'get' })
+}
+
+/** Deletes the document; its knowledge copies always leave with it, the
+ *  requirement points and linked cases only when the matching option is on. */
+export function deleteDocument(
+  id: number,
+  options?: { deleteRequirements?: boolean; deleteCases?: boolean },
+): Promise<void> {
+  return request({
+    url: `/ai/documents/${id}`,
+    method: 'delete',
+    params: {
+      deleteRequirements: options?.deleteRequirements ? true : false,
+      deleteCases: options?.deleteCases ? true : false,
+    },
+  })
 }
 
 

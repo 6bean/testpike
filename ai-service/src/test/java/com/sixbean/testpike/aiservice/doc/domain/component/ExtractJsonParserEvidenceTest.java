@@ -48,4 +48,18 @@ class ExtractJsonParserEvidenceTest {
         List<Map<String, Object>> items = parser.parse(content);
         assertNull(items.get(0).get("evidence"), "whitespace-only evidence is no anchor");
     }
+
+    @Test
+    void chapterSentinelAndEchoShapesNormaliseAtParseTime() {
+        String content = "{\"requirements\":["
+                + "{\"title\":\"row one\",\"acceptanceCriteria\":\"ac\",\"chapter\":\"（无章节）\",\"confidence\":0.9}," // no-cjk-keep: chapter sentinel fixture
+                + "{\"title\":\"row two\",\"acceptanceCriteria\":\"ac\",\"chapter\":\"【第2块｜章节：登录模块】\",\"confidence\":0.9}," // no-cjk-keep: chunk header echo fixture
+                + "{\"title\":\"row three\",\"acceptanceCriteria\":\"ac\",\"chapter\":\"（无章节）· 原型图 Q1 页面\",\"confidence\":0.9}" // no-cjk-keep: sentinel prefix fixture
+                + "]}";
+        List<Map<String, Object>> items = parser.parse(content);
+        assertNull(items.get(0).get("chapter"), "bare sentinel must parse as no chapter");
+        assertEquals("登录模块", items.get(1).get("chapter"), "header echo strips to its inner chapter");
+        assertEquals("原型图 Q1 页面", items.get(2).get("chapter"),
+                "sentinel prefix drops while the readable suffix stays");
+    }
 }

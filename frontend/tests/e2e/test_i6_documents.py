@@ -168,10 +168,10 @@ def test_i6_documents_upload_manage(page, collectors, api_client, uniq):
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         doc_id = sql(f"SELECT id FROM tp_document WHERE name = 'I6需求文档{uniq}'")
         row_cmd(page, row, "delete")
-        confirm_box = page.locator('.el-message-box')
-        expect(confirm_box).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        expect(confirm_box).to_contain_text("分块")
-        click_after_mount(confirm_box.locator('button:has-text("确认删除")'))  # no-cjk-keep: rendered UI text is the assertion target
+        delete_dialog = page.locator('[data-test="doc-delete-dialog"]')
+        expect(delete_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(delete_dialog).to_contain_text("分块")  # no-cjk-keep: rendered UI text is the assertion target
+        click_after_mount(delete_dialog.locator('[data-test="doc-delete-confirm"]'))
         expect(page.locator('.el-message--success').filter(has_text="文档已删除").first).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="doc-table"] tbody tr')
                .filter(has_text=f"I6需求文档{uniq}")).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target

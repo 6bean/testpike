@@ -180,7 +180,29 @@ public interface DocumentService {
                                   Long setId, int page, int size, String sortBy, String sortDir);
 
  
+    /**
+     * Deletes the document row and its derived parse artifacts. The knowledge
+     * copies derived from this document always leave with it; requirement
+     * points and cases derived from it survive unless the matching flag is on.
+     */
     void delete(long operatorId, long id);
+
+    /**
+     * Deletes the document together with the caller-chosen derived assets.
+     *
+     * @param deleteRequirements also soft-delete the requirement points
+     *                           derived from this document
+     * @param deleteCases        also delete the test cases linked to those
+     *                           requirement points (steps follow their case)
+     */
+    void delete(long operatorId, long id, boolean deleteRequirements, boolean deleteCases);
+
+    /**
+     * Counts what a delete of this document would take down (requirement
+     * points, linked cases, knowledge ledger rows) so the confirmation dialog
+     * can show the impact before the operator ticks the options.
+     */
+    com.sixbean.testpike.core.document.api.dto.DocumentDeletionImpact deletionImpact(long id);
 
     /**
  * Field-level category edit under the row optimistic lock ( package 2,

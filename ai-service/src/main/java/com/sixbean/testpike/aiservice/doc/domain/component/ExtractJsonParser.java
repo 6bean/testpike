@@ -1,5 +1,6 @@
 package com.sixbean.testpike.aiservice.doc.domain.component;
 
+import com.sixbean.testpike.common.util.ChapterEchoStrip;
 import com.sixbean.testpike.common.util.JsonOutputExtractor;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -36,7 +37,7 @@ public class ExtractJsonParser {
                 Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("title", title.trim());
                 entry.put("acceptanceCriteria", text(item, "acceptanceCriteria"));
-                entry.put("chapter", text(item, "chapter"));
+                entry.put("chapter", ChapterEchoStrip.strip(text(item, "chapter")));
                 entry.put("confidence", item.path("confidence").isNumber()
                         ? item.path("confidence").asDouble() : null);
                 // AP-4(3) fifth key = verbatim source excerpt (the

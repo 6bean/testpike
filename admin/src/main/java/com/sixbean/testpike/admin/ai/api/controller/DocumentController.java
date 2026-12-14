@@ -183,12 +183,25 @@ public class DocumentController {
 
  
     @DeleteMapping("/{id}")
-    public Response<Void> delete(@PathVariable long id) {
+    public Response<Void> delete(@PathVariable long id,
+                                 @RequestParam(required = false) Boolean deleteRequirements,
+                                 @RequestParam(required = false) Boolean deleteCases) {
         CurrentUser user = UserContext.current();
         DocumentInfoView doc = coreDocumentClient.get(id);
         guard.assertCanWriteRequirement(user, doc.projectId());
-        coreDocumentClient.delete(id);
+        coreDocumentClient.delete(id,
+                Boolean.TRUE.equals(deleteRequirements), Boolean.TRUE.equals(deleteCases));
         return Response.builderSuccess(null);
+    }
+
+    /** Impact preview for the delete confirmation dialog: derived requirement points, linked cases, knowledge copies. */
+    @GetMapping("/{id}/deletion-impact")
+    public Response<com.sixbean.testpike.admin.ai.api.dto.DocumentDeletionImpactView> deletionImpact(
+            @PathVariable long id) {
+        CurrentUser user = UserContext.current();
+        DocumentInfoView doc = coreDocumentClient.get(id);
+        guard.assertCanView(user, doc.projectId());
+        return Response.builderSuccess(coreDocumentClient.deletionImpact(id));
     }
 
     /**
