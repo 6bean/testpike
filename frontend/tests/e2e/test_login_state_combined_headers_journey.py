@@ -14,6 +14,7 @@ from conftest import (
     sql_query,
     whitelist_expected_reject,
 )
+from conftest import core_base_url
 from playwright.sync_api import expect, Page
 
 from test_immediate_test_tails import (
@@ -25,7 +26,7 @@ from test_immediate_test_tails import (
 
 CRED_KEY_LABEL = "引用键"
 SECRET_LABEL = "凭据值"
-TARGET_BASE = "http://localhost:8083/actuator/health"
+TARGET_BASE = f"{core_base_url()}/actuator/health"
 
 
 def _dialog_field(page: Page, label_text: str):

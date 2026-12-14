@@ -20,13 +20,14 @@ from conftest import (
     seed_project,
 )
 from conftest import MOUNT_BUDGET_MS
+from conftest import core_base_url
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
 LEDGER_PAGE = "[data-test='web-element-ledger-page']"
 DIALOG = "[data-test='ledger-survey-dialog']"
 CONSOLE = "[data-test='ledger-survey-try-console']"
-ACCEPT_URL = "http://localhost:8083/actuator/health"
+ACCEPT_URL = f"{core_base_url()}/actuator/health"
 CLOSED_PORT_URL = "http://127.0.0.1:9/test-console"
 
 

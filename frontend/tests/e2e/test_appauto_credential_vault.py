@@ -20,6 +20,7 @@ from test_immediate_test_tails import _open_exchange_detail
 pytestmark = pytest.mark.timeout(300)
 
 from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+from conftest import core_base_url
 API = API_BASE
 
 
@@ -199,7 +200,7 @@ def test_appauto_credential_test_door_grade_comparison(page, collectors):
     cred_name = f"对照账号{suffix}"
     cred_key = f"cmp_acct_{suffix}"
     secret = "CmpS" + suffix + "!k7"
-    target = "http://localhost:8083/actuator/health"
+    target = f"{core_base_url()}/actuator/health"
     api = httpx.Client(base_url=API, timeout=30, headers=h)
     pid = None
     try:

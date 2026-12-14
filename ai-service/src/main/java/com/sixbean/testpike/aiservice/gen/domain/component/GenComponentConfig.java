@@ -55,8 +55,9 @@ public class GenComponentConfig {
  * off — both collaborators are live beans, reads ride CoreGateway fresh.
  */
     @Bean
-    public CoverageChecker coverageChecker(CoreGateway coreGateway, SemanticMatcher semanticMatcher) {
-        return new CoverageChecker(coreGateway, semanticMatcher);
+    public CoverageChecker coverageChecker(CoreGateway coreGateway, SemanticMatcher semanticMatcher,
+                                           com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore processEvents) {
+        return new CoverageChecker(coreGateway, semanticMatcher, processEvents);
     }
 
     /**

@@ -20,6 +20,7 @@ from conftest import (
     s3_bucket,
     s3_client,
     sql_query, MOUNT_BUDGET_MS)
+from conftest import core_base_url
 from playwright.sync_api import expect, Page
 import pytest
 
@@ -39,7 +40,7 @@ def expect_success_toast(page, text: str):
     toasts = page.locator(".el-message--success:visible").filter(has_text=text)
     expect(toasts.last).to_be_visible(timeout=15000)
 
-TARGET_BASE = "http://localhost:8083/actuator/health"
+TARGET_BASE = f"{core_base_url()}/actuator/health"
 CRED_KEY_LABEL = "引用键"
 SECRET_LABEL = "凭据值"
 

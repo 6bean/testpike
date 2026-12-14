@@ -7,11 +7,12 @@ import pytest
 from conftest import ADMIN_PASSWORD, TESTER_PASSWORD, api_login, assert_no_errors, mk_tester, add_member, MOUNT_BUDGET_MS, click_after_mount
 from conftest import BASE_URL
 from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
+from conftest import API_ORIGIN
 
 pytestmark = pytest.mark.timeout(300)
 
 BASE = BASE_URL
-API = "http://localhost:8081"
+API = API_ORIGIN
 CORE = core_base_url()
 
 

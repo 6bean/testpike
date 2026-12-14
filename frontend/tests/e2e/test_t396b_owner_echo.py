@@ -6,11 +6,12 @@ import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors
 from conftest import MOUNT_BUDGET_MS, click_after_mount
+from conftest import API_BASE
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
 
-API = "http://localhost:8081/api/v1"
+API = API_BASE
 DEEPLINK = f"{BASE_URL}/#/defects"
 
 
