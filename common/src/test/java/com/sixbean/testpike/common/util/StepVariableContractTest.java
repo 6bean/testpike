@@ -176,4 +176,19 @@ class StepVariableContractTest {
         assertTrue(StepVariableContract.refusalMessage(violations).contains("{{ENV:登录页地址}}"), // no-cjk-keep: the token under test
                 "the refusal summary must show the malformed token verbatim");
     }
+
+    @Test
+    void refinementTokenHelperAcceptsOnlyTheAuthorisedShape() {
+        // The save-gate whitelist delegates through this helper: the marker with a
+        // purpose is true, every look-alike stays false so the delegation cannot
+        // widen the grammar (one detection source, R40).
+        assertTrue(StepVariableContract.isRefinementToken("REFINE:login account name"));
+        assertTrue(StepVariableContract.isRefinementToken("REFINE:账号A用户名")); // no-cjk-keep: purpose text is free-form by contract
+        assertFalse(StepVariableContract.isRefinementToken("REFINE"));
+        assertFalse(StepVariableContract.isRefinementToken("REFINE:"));
+        assertFalse(StepVariableContract.isRefinementToken("REFINED:acct"));
+        assertFalse(StepVariableContract.isRefinementToken("refine:acct"));
+        assertFalse(StepVariableContract.isRefinementToken("ENV:REFINE_LIKE"));
+        assertFalse(StepVariableContract.isRefinementToken(null));
+    }
 }

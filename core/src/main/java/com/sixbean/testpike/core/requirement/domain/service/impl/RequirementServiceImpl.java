@@ -258,6 +258,17 @@ public class RequirementServiceImpl implements RequirementService {
         return v;
     }
 
+    @Override
+    public java.util.List<Long> listIdsBySource(long projectId, String sourceId) {
+        if (sourceId == null || sourceId.isBlank()) {
+            return java.util.List.of();
+        }
+        return jdbcTemplate.queryForList(
+                "SELECT id FROM tp_requirement WHERE project_id = ? AND deleted = 0"
+                        + " AND source_id = ? ORDER BY id LIMIT ?",
+                Long.class, projectId, sourceId.trim(), MAX_SIZE);
+    }
+
     /**
      * Case-gap list (generation pipeline advice): NOT EXISTS over the active
      * coverage wording — the subquery deliberately mirrors

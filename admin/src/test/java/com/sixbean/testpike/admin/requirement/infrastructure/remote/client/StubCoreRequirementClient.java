@@ -22,6 +22,19 @@ public class StubCoreRequirementClient implements CoreRequirementClient {
 
     private final List<RequirementView> requirementsByCase = new ArrayList<>();
 
+    /** Source-anchored id answers the hand-off tests drive; default empty. */
+    private final List<Long> sourceIds = new ArrayList<>();
+
+    public void withRequirementIdsForSource(Long... ids) {
+        sourceIds.clear();
+        sourceIds.addAll(List.of(ids));
+    }
+
+    @Override
+    public List<Long> requirementIdsBySource(long projectId, String sourceId) {
+        return List.copyOf(sourceIds);
+    }
+
  
     private volatile List<Long> offlineHitIds = List.of();
 

@@ -125,12 +125,47 @@ public class OcrEngineServiceImpl implements OcrEngineService {
         return trimmed.length() > 400 ? trimmed.substring(0, 400) : trimmed;
     }
 
-    /** Explicit config wins; otherwise probe the bundled script from likely working directories. */
+    /**
+     * Explicit config wins; otherwise probe the bundled script from the working
+     * directory AND from the running jar's own location. The second root matters:
+     * a service started by systemd, by a launcher script or inside a container
+     * has a working directory unrelated to the install tree, and the old
+     * working-directory-only walk reported "ocr worker not found" on an install
+     * that did ship the script beside the jar.
+     */
     private static Path resolveWorker(String configured) {
         if (configured != null && !configured.isBlank()) {
             return Path.of(configured);
         }
-        Path start = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+        for (Path root : searchRoots()) {
+            Path found = walkUpForWorker(root);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** Candidate roots: the process working directory, then the code-source location. */
+    private static List<Path> searchRoots() {
+        List<Path> roots = new ArrayList<>(2);
+        roots.add(Path.of(System.getProperty("user.dir")).toAbsolutePath());
+        try {
+            Path codeSource = Path.of(OcrEngineServiceImpl.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI()).toAbsolutePath();
+            Path dir = Files.isDirectory(codeSource) ? codeSource : codeSource.getParent();
+            if (dir != null && !roots.contains(dir)) {
+                roots.add(dir);
+            }
+        } catch (RuntimeException | java.net.URISyntaxException ignored) {
+            // No code-source hint (synthetic loader, unreadable location): the
+            // working-directory walk above stays the only probe.
+        }
+        return roots;
+    }
+
+    /** Walk up from one root looking for the bundled script (bare or module-scoped). */
+    static Path walkUpForWorker(Path start) {
         for (Path dir = start; dir != null; dir = dir.getParent()) {
             Path candidate = dir.resolve(WORKER_RELATIVE_PATH);
             if (Files.isRegularFile(candidate)) {

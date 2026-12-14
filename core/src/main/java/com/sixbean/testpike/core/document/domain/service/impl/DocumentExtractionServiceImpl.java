@@ -1060,9 +1060,9 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                             + " documentId={}", assetCandidates, merged.size(), documentId);
         }
         int updated = jdbcTemplate.update("UPDATE tp_document SET status=?, extraction_json=?::jsonb, "
-                        + "extract_error=NULL, updated_at=now() "
+                        + "extract_error=?, updated_at=now() "
                         + "WHERE id=? AND status IN (?,?) AND extract_token=?",
-                STATUS_EXTRACTED, toJson(merged), documentId,
+                STATUS_EXTRACTED, toJson(merged), zeroYieldReason(documentId, merged), documentId,
                 STATUS_PARSE_OK, STATUS_EXTRACTING, extractToken);
         if (updated == 0) {
             throw rejectionFailure(state, extractToken, false);
@@ -1070,6 +1070,33 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         aiGenPublisher.publishKbIngest(new AiKbIngestMessage(
                 documentId, state.projectId(), state.createdBy(), System.currentTimeMillis(),
                 state.category()));
+    }
+
+    /**
+     * Reason recorded when a run finishes with nothing to adopt, so the preview
+     * says why the list is empty instead of showing a bare "done" (R63 three
+     * elements: what happened, why, where to fix). The cause splits on whether
+     * the document ever produced text: an image-only document whose
+     * transcription failed has nothing for the model to read, so pointing the
+     * operator at the model would send them to the wrong door.
+     *
+     * @return null for a run that produced rows (a successful extraction carries
+     *         no error text); the three-element reason for a zero-yield run
+     */
+    private String zeroYieldReason(long documentId, List<ExtractionItem> merged) {
+        if (merged != null && !merged.isEmpty()) {
+            return null;
+        }
+        Integer textChunks = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_document_chunk WHERE document_id=?"
+                        + " AND coalesce(length(content),0)>0",
+                Integer.class, documentId);
+        if (textChunks == null || textChunks == 0) {
+            return "本轮未产出需求点：该文档没有可读正文，图片转录未成功——请到「系统设置 > 模型管理」启用视觉模型；" // no-cjk-keep: operator-facing refusal (R63 three-element)
+                    + "本地 OCR 路需确保 ai-service 侧装有 OCR 运行时，然后在「文档列表」重新发起提取"; // no-cjk-keep: operator-facing refusal tail
+        }
+        return "本轮未产出需求点：模型读到了正文但没有给出可采纳的条目——请到「文档详情」查看本次转录与分块结果，" // no-cjk-keep: operator-facing refusal (R63 three-element)
+                + "或点分块号用「补提此块」定向重试"; // no-cjk-keep: operator-facing refusal tail
     }
 
     @Override

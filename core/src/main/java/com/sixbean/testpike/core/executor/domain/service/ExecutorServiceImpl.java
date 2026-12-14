@@ -135,10 +135,14 @@ public class ExecutorServiceImpl implements ExecutorService {
         if (prevStatus == STATUS_OFFLINE) {
             String name = jdbcTemplate.query("SELECT name FROM tp_executor WHERE id = ?",
                     rs -> rs.next() ? rs.getString(1) : null, executorId);
+            // Release every recipient's row: the legacy global key shape
+            // EXECUTOR_OFFLINE:{id} plus the per-recipient shape
+            // EXECUTOR_OFFLINE:{id}:{userId} (in-flight history rows).
             jdbcTemplate.update("""
                     UPDATE tp_notification SET dedup_key = dedup_key || ':recovered'
-                    WHERE dedup_key = ?
-                    """, "EXECUTOR_OFFLINE:" + executorId);
+                    WHERE dedup_key = ? OR dedup_key LIKE ?
+                    """, "EXECUTOR_OFFLINE:" + executorId,
+                    "EXECUTOR_OFFLINE:" + executorId + ":%");
             notifyAdmins("EXECUTOR_ONLINE", "执行器已恢复",
                     "执行器 " + name + "（id=" + executorId + "）已恢复心跳，重新参与任务派发。",
                     "EXECUTOR_ONLINE:" + executorId);
@@ -173,8 +177,11 @@ public class ExecutorServiceImpl implements ExecutorService {
         List<Long> admins = adminAlertRecipients.adminUserIds();
         for (Long adminId : admins) {
             try {
+                // Dedup keys are per-recipient: a single global key collapsed
+                // the fan-out to the first admin only, because the insert-side
+                // dedup check matched before later recipients were reached.
                 notificationService.create(new NotificationCreateInput(
-                        adminId, null, eventType, title, content, dedupKey));
+                        adminId, null, eventType, title, content, dedupKey + ":" + adminId));
             } catch (Exception e) {
                 log.warn("executor notification failed to send (recipient id={}): {}", adminId, e.getMessage());
             }

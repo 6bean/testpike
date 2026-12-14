@@ -608,6 +608,7 @@ import { Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { TableInstance } from 'element-plus'
 import { bizErrorMsg } from '@/utils/bizError'
+import { listRequirementIdsBySource } from '@/api/requirement'
 import { classifyUploadOutcome } from '@/utils/uploadOutcome'
 import FileUploadDialog from '@/components/FileUploadDialog.vue'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
@@ -1411,6 +1412,12 @@ function docRowActions(row: DocumentView): RowAction[] {
   if (canWrite.value && row.status === 2) {
     acts.push({ key: 'reparse', label: t('document.reparse'), type: 'warning' })
   }
+  // Requirement hand-off: an extracted document carries the points adopted from
+  // its preview, and the row can hand the operator straight to them (the list
+  // rehydrates the id allow-list). Read door — stands with or without write.
+  if (row.status === 4) {
+    acts.push({ key: 'viewRequirements', label: t('document.viewRequirements') })
+  }
   // Parse-detail door (R67 revisit entry): every image-family row carries a
   // transcription trail; it is a read door, so it stands with or without
   // write permission — same posture as the extraction-progress row above.
@@ -1433,9 +1440,30 @@ function onDocRowCmd(key: string, row: DocumentView): void {
   if (key === 'extract') openExtract(row)
   else if (key === 'reanalyze') void triggerReanalyze(row)
   else if (key === 'reparse') void triggerReparse(row)
+  else if (key === 'viewRequirements') void viewRequirements(row)
   else if (key === 'parseDetail') openParseDetail(row)
   else if (key === 'imgQueue') openImgQueue(row)
   else if (key === 'delete') removeDoc(row)
+}
+
+/**
+ * Hand the operator to this document's own requirement points. Extraction only
+ * produces preview rows; a point exists on the list after it is adopted, so an
+ * empty answer is a real state, not a failure — the notice names what to do
+ * next instead of opening an empty list with no explanation.
+ */
+async function viewRequirements(row: DocumentView): Promise<void> {
+  if (!projectId.value) return
+  try {
+    const ids = await listRequirementIdsBySource(projectId.value, `doc:${row.id}`)
+    if (!ids.length) {
+      ElMessage.warning(t('document.viewRequirementsEmpty'))
+      return
+    }
+    void router.push({ path: '/requirements', query: { ids: ids.join(',') } })
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('document.viewRequirementsFail')))
+  }
 }
 function removeDoc(row: DocumentView): void {
   ElMessageBox.confirm(

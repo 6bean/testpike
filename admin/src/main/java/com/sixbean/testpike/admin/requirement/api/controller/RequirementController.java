@@ -71,6 +71,16 @@ public class RequirementController {
                 projectId, status, keyword, page, size, sortBy, sortDir, ids, fingerprint));
     }
 
+    /** Ids of this document's adopted requirement points: the extraction row's
+     *  "view requirements" hand-off lands the operator on the requirement list
+     *  with these ids instead of asking for a retyped filter. */
+    @GetMapping("/projects/{projectId}/requirements/ids")
+    public Response<java.util.List<Long>> requirementIdsBySource(@PathVariable long projectId,
+                                                                 @RequestParam String sourceId) {
+        guard.assertCanView(UserContext.current(), projectId);
+        return Response.builderSuccess(coreRequirementClient.requirementIdsBySource(projectId, sourceId));
+    }
+
     /** Case-gap page for the generation-entry chips (project members, read-only;
      *  switch-off refusal from core passes through with its settings pointer). */
     @GetMapping("/projects/{projectId}/requirements/uncovered")

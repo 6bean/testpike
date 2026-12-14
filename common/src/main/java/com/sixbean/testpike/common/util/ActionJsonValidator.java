@@ -288,6 +288,13 @@ public class ActionJsonValidator {
                 if (isScopedRefAllowed(token, roleNames, aliasNames)) {
                     continue;
                 }
+                // {{REFINE:purpose}} is the authorised credential-free value slot:
+                // admitted through StepVariableContract's own parse — the
+                // whitelist keeps no second prefix list (R40) and the dispatch door
+                // still refuses while a marker remains (same detection source).
+                if (StepVariableContract.isRefinementToken(token)) {
+                    continue;
+                }
                 // PACK is a retired namespace head: legacy tokens get their own
                 // refusal instead of the generic whitelist error, mirroring the
                 // executor envelope tail gate merged for the same batch.
@@ -297,7 +304,8 @@ public class ActionJsonValidator {
                 }
                 if (!PLACEHOLDER_ALLOWED.matcher(token).matches()) {
                     errors.add("非法占位符 {{" + token + "}}（04 契约规则 6：{{ENV:键}}/"
-                            + "{{DATA:键}}/{{CRED:键}}（键=字母下划线）、{{VAR:名}} 冒号语法，" // no-cjk-keep: user-facing grammar sentence kept in locale, canonical colon shape taught first
+                            + "{{DATA:键}}/{{CRED:键}}（键=字母下划线）、{{VAR:名}} 冒号语法、" // no-cjk-keep: user-facing grammar sentence kept in locale, canonical colon shape taught first
+                            + "{{REFINE:用途}}（精化值位，派发前须替换为真实值）、" // no-cjk-keep: user-facing grammar sentence, refinement shape taught alongside
                             + "{{GLOBAL:键}}/{{RUN:键}}（旧 {{global.键}}/{{RUN.键}} 仍可解析）、roles 声明过的 {{角色.字段}}，" // no-cjk-keep: user-facing grammar sentence kept in locale, canonical colon shape taught first
                             + "或所在 loop 迭代变量 {{名}}）");
                 }

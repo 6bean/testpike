@@ -48,6 +48,12 @@ public class RequirementInternalController {
 
     /** Requirement list (status/keyword/paging/whitelisted sort; projectId required, H1 scope).
  * Optional ids = comma-separated allow-list for the structured deep-link handoff. */
+    @GetMapping("/internal/requirements/ids")
+    public Response<java.util.List<Long>> idsBySource(@RequestParam long projectId,
+                                                      @RequestParam String sourceId) {
+        return Response.builderSuccess(requirementService.listIdsBySource(projectId, sourceId));
+    }
+
     @GetMapping("/internal/requirements")
     public Response<PageResult<RequirementInfo>> list(@RequestParam long projectId,
                                                       @RequestParam(required = false) Integer status,

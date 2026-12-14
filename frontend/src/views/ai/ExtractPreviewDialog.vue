@@ -86,6 +86,17 @@
     <template v-else-if="state === 4">
       
       <el-alert
+        v-if="zeroYieldReason"
+        class="extract-gap-alert"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="t('document.extractZeroYieldTitle')"
+        :description="zeroYieldReason"
+        data-test="extract-zero-yield-banner"
+      />
+
+      <el-alert
         v-if="uncoveredCount > 0"
         class="extract-gap-alert"
         type="warning"
@@ -550,6 +561,15 @@ const sourceVisible = ref(false)
 const DEFAULT_REVIEW_FLAG_THRESHOLD = 0.7
 const reviewThreshold = ref<number>(DEFAULT_REVIEW_FLAG_THRESHOLD)
 const uncoveredCount = ref(0)
+/**
+ * Zero-yield notice: the extraction ran to completion but produced no
+ * requirement rows at all. The server attaches the reason (transcription path,
+ * model output) and the fix entry to extractError for exactly this case, so the
+ * dialog says why the list is empty instead of showing a bare "done".
+ */
+const zeroYieldReason = computed(() => (state.value === 4 && total.value === 0 && extractError.value)
+  ? extractError.value
+  : null)
 const uncoveredIds = ref<number[]>([])
 // : per-chunk reason rows of the pending coverage steps (mirror of the
 // ledger echo). Absent on backends without the ledger half — the banner then

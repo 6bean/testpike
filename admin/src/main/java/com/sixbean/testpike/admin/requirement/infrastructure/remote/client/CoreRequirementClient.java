@@ -24,6 +24,11 @@ public interface CoreRequirementClient {
      *  business error naming the settings page and the key). */
     PageView<RequirementView> listUncoveredRequirements(long projectId, int page, int size);
 
+    /** Ids of the project's live requirements anchored on one source (a document
+     *  hands off {@code doc:<id>}); caller enforces view access first. Feeds the
+     *  requirement list's structured id allow-list. */
+    List<Long> requirementIdsBySource(long projectId, String sourceId);
+
     /** Requirement list (status/keyword/paging; caller enforces H1 project access first). */
     default PageView<RequirementView> listRequirements(long projectId, Integer status, String keyword,
                                                        int page, int size, String sortBy, String sortDir) {

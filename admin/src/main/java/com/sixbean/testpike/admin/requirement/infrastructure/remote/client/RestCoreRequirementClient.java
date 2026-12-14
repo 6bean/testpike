@@ -40,6 +40,16 @@ public class RestCoreRequirementClient implements CoreRequirementClient {
     }
 
     @Override
+    public List<Long> requirementIdsBySource(long projectId, String sourceId) {
+        String uri = UriComponentsBuilder.fromPath("/internal/requirements/ids")
+                .queryParam("projectId", projectId)
+                .queryParam("sourceId", sourceId)
+                .build().encode().toUriString();
+        return call(HttpMethod.GET, uri, null, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
     public PageView<RequirementView> listRequirements(long projectId, Integer status, String keyword,
                                                       int page, int size, String sortBy, String sortDir,
                                                       String ids, String fingerprint) {

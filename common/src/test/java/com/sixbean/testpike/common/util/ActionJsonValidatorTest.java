@@ -2,6 +2,8 @@ package com.sixbean.testpike.common.util;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -914,5 +916,49 @@ class ActionJsonValidatorTest {
         var r4 = validator.validate(placeholder);
         assertFalse(r4.passed(), "选择器含 {{占位符}} 必须拒——登录态名须为账本字面值");
         assertTrue(r4.errors().stream().anyMatch(e -> e.contains("{{")), "点名占位符非法: " + r4.errors());
+    }
+
+    @Test
+    void refinementMarkerPassesSaveGateThroughSingleSourceContract() {
+        // The refinement guidance teaches {{REFINE:purpose}} as the credential-free
+        // value slot (registered as the authorised shape in StepVariableContract);
+        // the placeholder whitelist must admit it through that single parse source
+        // (R40: no second allow list), never refuse a legal save on grammar.
+        String json = """
+                {"version":"v2","caseId":"TC-REFINE-001","endType":"web",
+                 "steps":[{"action":"input","target":{"css":"#user","chain":["css"]},"value":"{{REFINE:账号A用户名}}"}],
+                 "env":{"ENV":"x"}}
+                """; // no-cjk-keep: production-shaped purpose text inside the marker (test payload)
+        var result = validator.validate(json);
+        assertTrue(result.passed(), "REFINE value slot must pass the save gate: " + result.errors());
+    }
+
+    @Test
+    void grammarRefusalSentenceEnumeratesTheRefinementShape() {
+        // The refusal grammar teaches every admitted colon shape; once the
+        // refinement marker is authorised the sentence must name it too, so a
+        // writer of a look-alike token learns the legal form from the refusal.
+        List<String> errors = validator.validate("""
+                {"version":"v2","caseId":"TC-REFINE-002","endType":"web",
+                 "steps":[{"action":"input","target":{"css":"#u","chain":["css"]},"value":"{{REFINED:acct}}"}],
+                 "env":{"ENV":"x"}}
+                """).errors();
+        String refusal = errors.stream().filter(e -> e.startsWith("非法占位符 ")).findFirst().orElse("");
+        assertTrue(refusal.contains("{{REFINE:"),
+                "refusal grammar must list the refinement shape: " + errors);
+    }
+
+    @Test
+    void malformedRefinementShapesStayRejected() {
+        // Negative control for the delegation: missing colon, empty purpose and
+        // look-alike prefixes are not the authorised marker and keep refusing,
+        // so authorising the real shape cannot widen the grammar.
+        for (String bad : List.of("{{REFINE}}", "{{REFINE:}}", "{{REFINED:acct}}", "{{refine:acct}}")) {
+            var result = validator.validate(
+                    "{\"version\":\"v2\",\"caseId\":\"TC-REFINE-003\",\"endType\":\"web\","
+                            + "\"steps\":[{\"action\":\"input\",\"target\":{\"css\":\"#u\",\"chain\":[\"css\"]},\"value\":\""
+                            + bad + "\"}],\"env\":{\"ENV\":\"x\"}}");
+            assertFalse(result.passed(), bad + " must stay refused: " + result.errors());
+        }
     }
 }

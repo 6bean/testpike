@@ -222,4 +222,33 @@ class RequirementCaseGapListTest {
         assertEquals(0, gaps.total());
         assertTrue(gaps.list().isEmpty());
     }
+
+    /**
+     * Document hand-off door: the ids of one document's adopted points, scoped to
+     * the project and anchored on the exact source id. A point from another
+     * document (or another project) must never ride along, and an unadopted
+     * document answers empty instead of failing.
+     */
+    @Test
+    void idsBySourceAnswersOnlyThatDocumentsPoints() {
+        long pid = createProject("handoff");
+        long other = createProject("handoffOther");
+        long mineA = requirementService.create(1L, new RequirementCreateInput(
+                pid, 2, "doc:4242", "req-a", "accept-a", "1")).id();
+        long mineB = requirementService.create(1L, new RequirementCreateInput(
+                pid, 2, "doc:4242", "req-b", "accept-b", "2")).id();
+        requirementService.create(1L, new RequirementCreateInput(
+                pid, 2, "doc:9999", "req-other-doc", "accept-c", "3"));
+        requirementService.create(1L, new RequirementCreateInput(
+                other, 2, "doc:4242", "req-other-project", "accept-d", "4"));
+
+        List<Long> ids = requirementService.listIdsBySource(pid, "doc:4242");
+
+        assertEquals(List.of(mineA, mineB), ids,
+                "only this project's points anchored on that document answer");
+        assertTrue(requirementService.listIdsBySource(pid, "doc:1").isEmpty(),
+                "a document nobody adopted from answers empty, not an error");
+        assertTrue(requirementService.listIdsBySource(pid, " ").isEmpty(),
+                "a blank source id is no filter at all, never a full-table answer");
+    }
 }

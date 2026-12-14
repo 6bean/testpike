@@ -42,7 +42,6 @@ class ExecutorOfflineTest {
 
     @Autowired
     private UserService userService;
-
     
     private Long adminUserId;
 
@@ -67,6 +66,9 @@ class ExecutorOfflineTest {
         if (prefFloor >= 0) {
             jdbcTemplate.update("DELETE FROM tp_notification_pref WHERE id > ?", prefFloor);
         }
+        jdbcTemplate.update("DELETE FROM tp_user_role WHERE user_id IN"
+                + " (SELECT id FROM tp_user WHERE username = 'tp_offline_admin_b')");
+        jdbcTemplate.update("DELETE FROM tp_user WHERE username = 'tp_offline_admin_b'");
         jdbcTemplate.update("DELETE FROM tp_executor WHERE name LIKE 'ex-offline-%'");
         notifyFloor = SharedDbFixtureSweep.maxId(jdbcTemplate, "tp_notification");
         prefFloor = SharedDbFixtureSweep.maxId(jdbcTemplate, "tp_notification_pref");
@@ -84,7 +86,6 @@ class ExecutorOfflineTest {
         return executorService.register(new ExecutorRegisterInput(
                 name, null, null, "web", "chromium", 2, "1.0.0", 0));
     }
-
     
     private void simulateHeartbeatStop(long executorId) {
         jdbcTemplate.update(
@@ -95,18 +96,20 @@ class ExecutorOfflineTest {
     /**
      * Read side of the windowed teardown: only rows created after the current
      * floor belong to this run (shared dev DB, no unscoped counts — the same
-     * id-watermark shape the defect-family conversion settled on).
+     * id-watermark shape the defect-family conversion settled on). Counts are
+     * recipient-scoped because every admin in the alert fan-out set receives
+     * its own row once dedup keys are per-recipient.
      */
-    private List<NotificationInfo> notificationsOf(String eventType) {
+    private List<NotificationInfo> notificationsOf(long userId, String eventType) {
         return jdbcTemplate.query("""
                 SELECT id, user_id, project_id, event_type, channel, title, content, status, read_flag,
                        to_char(created_at, 'YYYY-MM-DD HH24:MI:SS'), dedup_key
-                FROM tp_notification WHERE event_type = ? AND id > ? ORDER BY id
+                FROM tp_notification WHERE event_type = ? AND user_id = ? AND id > ? ORDER BY id
                 """, (rs, i) -> new NotificationInfo(
                 rs.getLong("id"), rs.getLong("user_id"), (Long) rs.getObject("project_id"),
                 rs.getString("event_type"), rs.getString("channel"), rs.getString("title"),
                 rs.getString("content"), rs.getInt("status"), rs.getInt("read_flag"),
-                rs.getString(10), rs.getString("dedup_key")), eventType, notifyFloor);
+                rs.getString(10), rs.getString("dedup_key")), eventType, userId, notifyFloor);
     }
 
     @Test
@@ -119,7 +122,7 @@ class ExecutorOfflineTest {
 
         assertEquals(1, offline, "1 个执行器应被判定离线");
         assertEquals(3, executorService.get(id).status(), "status 应置 3=离线");
-        List<NotificationInfo> alerts = notificationsOf("EXECUTOR_OFFLINE");
+        List<NotificationInfo> alerts = notificationsOf(adminUserId, "EXECUTOR_OFFLINE");
         assertEquals(1, alerts.size(), "应生成 1 条离线告警");
         assertEquals(adminUserId, alerts.get(0).userId(), "告警接收人=系统管理员");
         assertTrue(alerts.get(0).content().contains("ex-offline-01"), "告警内容含执行器名");
@@ -135,7 +138,7 @@ class ExecutorOfflineTest {
         int second = executorService.detectOfflineAndNotify();
 
         assertEquals(0, second, "已离线执行器不应重复处理");
-        assertEquals(1, notificationsOf("EXECUTOR_OFFLINE").size(),
+        assertEquals(1, notificationsOf(adminUserId, "EXECUTOR_OFFLINE").size(),
                 "IT-N3-01：同执行器 1 小时仅一条离线告警（dedup 合并）");
     }
 
@@ -148,10 +151,10 @@ class ExecutorOfflineTest {
         executorService.heartbeat(id, 0);
 
         assertEquals(1, executorService.get(id).status(), "恢复心跳后 status 应回 1=在线");
-        assertEquals(0, notificationsOf("EXECUTOR_ONLINE").size(),
+        assertEquals(0, notificationsOf(adminUserId, "EXECUTOR_ONLINE").size(),
                 "P5 default_off：EXECUTOR_ONLINE 无偏好记录不生成");
 
-        List<NotificationInfo> offline = notificationsOf("EXECUTOR_OFFLINE");
+        List<NotificationInfo> offline = notificationsOf(adminUserId, "EXECUTOR_OFFLINE");
         assertEquals(1, offline.size());
         assertTrue(offline.get(0).dedupKey() != null
                         && !offline.get(0).dedupKey().equals("EXECUTOR_OFFLINE:" + id),
@@ -159,7 +162,7 @@ class ExecutorOfflineTest {
 
         simulateHeartbeatStop(id);
         executorService.detectOfflineAndNotify();
-        assertEquals(2, notificationsOf("EXECUTOR_OFFLINE").size(),
+        assertEquals(2, notificationsOf(adminUserId, "EXECUTOR_OFFLINE").size(),
                 "离线→恢复→再离线应产生第 2 条离线告警");
     }
 
@@ -173,9 +176,45 @@ class ExecutorOfflineTest {
         executorService.detectOfflineAndNotify();
         executorService.heartbeat(id, 0);
 
-        List<NotificationInfo> online = notificationsOf("EXECUTOR_ONLINE");
+        List<NotificationInfo> online = notificationsOf(adminUserId, "EXECUTOR_ONLINE");
         assertEquals(1, online.size(), "显式订阅后恢复通知生成");
         assertEquals(adminUserId, online.get(0).userId(), "恢复通知接收人=系统管理员");
+    }
+
+    /**
+     * Alert fan-out contract: with two role-4 administrators in the database,
+     * an executor offline event must deliver one EXECUTOR_OFFLINE row to each
+     * recipient under its own per-recipient dedup key (the shared global key
+     * used to collapse the fan-out to the first recipient only, and the
+     * recovery release must rename every per-recipient row, not just one).
+     */
+    @Test
+    void offlineAlertFansOutToEveryAdminRecipient() {
+        assertNotNull(adminUserId);
+        Long secondAdminId = userService.create(null, new UserCreateInput(
+                "tp_offline_admin_b", "Test@123456", "executor offline second admin", null, null, 4));
+        assertNotNull(secondAdminId);
+
+        long id = register("ex-offline-06");
+        simulateHeartbeatStop(id);
+        executorService.detectOfflineAndNotify();
+
+        List<NotificationInfo> firstRows = notificationsOf(adminUserId, "EXECUTOR_OFFLINE");
+        List<NotificationInfo> secondRows = notificationsOf(secondAdminId, "EXECUTOR_OFFLINE");
+        assertEquals(1, firstRows.size(), "first admin must receive exactly one offline alert");
+        assertEquals(1, secondRows.size(), "second admin must receive its own offline alert row");
+        assertEquals("EXECUTOR_OFFLINE:" + id + ":" + adminUserId, firstRows.get(0).dedupKey(),
+                "dedup key must carry the recipient id suffix");
+        assertEquals("EXECUTOR_OFFLINE:" + id + ":" + secondAdminId, secondRows.get(0).dedupKey(),
+                "dedup key must carry the recipient id suffix");
+
+        executorService.heartbeat(id, 0);
+        assertTrue(notificationsOf(adminUserId, "EXECUTOR_OFFLINE").get(0).dedupKey()
+                        .endsWith(":recovered"),
+                "recovery must release the first recipient dedup row");
+        assertTrue(notificationsOf(secondAdminId, "EXECUTOR_OFFLINE").get(0).dedupKey()
+                        .endsWith(":recovered"),
+                "recovery must release every per-recipient dedup row");
     }
 
     @Test
