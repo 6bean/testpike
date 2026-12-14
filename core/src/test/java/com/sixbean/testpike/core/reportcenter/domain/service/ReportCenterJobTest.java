@@ -152,11 +152,13 @@ class ReportCenterJobTest {
         int generated = reportGenerateService.runWeekly();
 
         // Sweep identity (§10c): the returned count must equal the rows written
-        // for this exact week period. The live active-project count is a lower
-        // bound only — on the long-lived shared database other suites can add
-        // fixture projects between the pre-count and the sweep, so a bare
-        // equality against it is a race, not a contract.
-        assertEquals(reportCount(" AND report_type = 1 AND period_start = TIMESTAMP '" + weekStart + "'"),
+        // for this exact week period. The sweep set is "one row per active
+        // project plus the global row", so the row count is joined through that
+        // same predicate: rows left by an earlier killed run whose project was
+        // since archived or deleted are not part of any sweep write set and
+        // must not skew the equality.
+        assertEquals(reportCount(" AND report_type = 1 AND period_start = TIMESTAMP '" + weekStart + "'"
+                + " AND (scope_type = 2 OR scope_id IN (SELECT id FROM tp_project WHERE status = 1))"),
                 generated, "sweep return count equals the row set written for this period");
         assertTrue(generated >= activeAtStart + 1, "every pre-existing active project plus the global row");
         assertEquals(1, reportCount(" AND scope_type = 1 AND scope_id = " + p1
@@ -175,11 +177,12 @@ class ReportCenterJobTest {
         LocalDateTime monthEnd = dbTs("date_trunc('month', now())");
         int generated = reportGenerateService.runMonthly();
         // Same sweep identity as the weekly leg: previous natural month rows =
-        // one per active project plus the global row (long-lived shared db
-        // makes a bare live-count equality a race).
+        // one per active project plus the global row, joined through the sweep
+        // predicate so crash-leftover rows of archived projects cannot skew it.
         assertEquals(reportCount(" AND report_type = 2"
                 + " AND period_start = TIMESTAMP '" + monthStart + "'"
-                + " AND period_end = TIMESTAMP '" + monthEnd + "'"),
+                + " AND period_end = TIMESTAMP '" + monthEnd + "'"
+                + " AND (scope_type = 2 OR scope_id IN (SELECT id FROM tp_project WHERE status = 1))"),
                 generated, "monthly sweep return count equals the row set written for this period");
     }
 
@@ -193,7 +196,8 @@ class ReportCenterJobTest {
         int resumed = reportGenerateService.runWeekly();
         assertTrue(resumed >= 1, "switch back to true resumes the weekly sweep");
         assertEquals(reportCount(" AND report_type = 1 AND period_start ="
-                        + " date_trunc('week', now() - interval '7 days')"),
+                        + " date_trunc('week', now() - interval '7 days')"
+                        + " AND (scope_type = 2 OR scope_id IN (SELECT id FROM tp_project WHERE status = 1))"),
                 resumed, "resumed sweep writes exactly this period's row set");
         configCacheHolder.put("report.monthly-enabled", "0");
         assertEquals(0, reportGenerateService.runMonthly(), "值兼容 0/1 解析（SystemConfigReader.getBoolean）");
@@ -202,7 +206,7 @@ class ReportCenterJobTest {
 
     @Test
     void digestDefaultOffFilteredAndSubscribedDeliversHumanReadable() {
-        createProject("K4D");
+        long project = createProject("K4D");
         reportGenerateService.runWeekly();
         assertEquals(0, digestCount(" AND user_id IN (" + CREATOR + ", " + ADMIN + ")"),
                 "REPORT_DIGEST=default_off，未订阅不发");
@@ -211,18 +215,25 @@ class ReportCenterJobTest {
         ensureUser(ADMIN, 4);
         subscribeDigest(ADMIN, 1);
         reportGenerateService.runWeekly();
-        assertEquals(1, digestCount(" AND user_id = " + CREATOR), "项目负责人∪创建人=CREATOR 收项目摘要");
+        // Per-project scope on the creator assertion: the long-lived shared db
+        // keeps other active projects whose creator is the same fixture user,
+        // and each of those legitimately earns its own digest row. The contract
+        // under test is "this run's project reaches its creator", not a global
+        // notification census.
+        assertEquals(1, digestCount(" AND user_id = " + CREATOR + " AND project_id = " + project),
+                "project owner union creator recipients get this project digest");
         assertEquals(1, digestCount(" AND user_id = " + ADMIN), "全局维摘要发系统管理员");
         String content = jdbcTemplate.queryForObject(
                 "SELECT content FROM tp_notification WHERE user_id = " + CREATOR
-                        + " AND event_type = 'REPORT_DIGEST'", String.class);
+                        + " AND project_id = " + project
+                        + " AND event_type = 'REPORT_DIGEST' LIMIT 1", String.class);
         assertTrue(content.contains("通过率") && content.contains("缺陷密度"),
                 "摘要人话含关键口径值：" + content);
     }
 
     @Test
     void regeneratedReportDigestDedupedNoDoubleSend() {
-        createProject("K4R");
+        long project = createProject("K4R");
         subscribeDigest(CREATOR, 1);
         LocalDateTime weekStart = dbTs("date_trunc('week', now() - interval '7 days')");
         int first = reportGenerateService.runWeekly();
@@ -230,10 +241,14 @@ class ReportCenterJobTest {
         // Identity over live-count equality: both sweeps target one period, so
         // the row set and both return values must agree; a re-sweep of the same
         // period updates in place (ON CONFLICT) and never grows the set.
-        assertEquals(reportCount(" AND report_type = 1 AND period_start = TIMESTAMP '" + weekStart + "'"),
+        assertEquals(reportCount(" AND report_type = 1 AND period_start = TIMESTAMP '" + weekStart + "'"
+                        + " AND (scope_type = 2 OR scope_id IN (SELECT id FROM tp_project WHERE status = 1))"),
                 first, "sweep return count equals the row set written for this period");
         assertEquals(first, second, "re-sweep of the same period stays idempotent in row count");
-        assertEquals(1, digestCount(" AND user_id = " + CREATOR), "重生成=dedup 不重发");
+        // Same per-project scope as the digest contract test: dedup is pinned on
+        // "this project's digest exists exactly once after a re-sweep".
+        assertEquals(1, digestCount(" AND user_id = " + CREATOR + " AND project_id = " + project),
+                "re-sweep stays deduped, no double send for this project");
     }
 
 
