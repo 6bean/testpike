@@ -32,8 +32,11 @@ class AppautoStepHealingServiceTest {
 
     private static final String APP_SCRIPT =
             "{\"version\":\"v2\",\"steps\":["
-                    + "{\"action\":\"app.launch\",\"target\":{\"pkg\":\"com.demo\"}},"
-                    + "{\"action\":\"app.tap\",\"target\":{\"resourceId\":\"com.demo:id/old\"}}]}";
+                    + "{\"action\":\"app.launch\",\"description\":\"启动演示应用\",\"target\":{\"pkg\":\"com.demo\"}}," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "{\"action\":\"app.tap\",\"description\":\"点击旧登录按钮\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"resourceId\":\"com.demo:id/old\"}},"
+                    + "{\"action\":\"app.assertText\",\"description\":\"断言首页欢迎文案可见\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"text\":\"欢迎\"},\"value\":\"欢迎\"}]}"; // no-cjk-keep: zh assertion value fixture (business content)
 
     @Autowired
     private AppautoStepHealingService healingService;

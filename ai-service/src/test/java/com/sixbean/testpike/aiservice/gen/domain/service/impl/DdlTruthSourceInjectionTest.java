@@ -141,7 +141,9 @@ class DdlTruthSourceInjectionTest {
                 "真值闸缺行=出厂开，表结构段须注入:\n" + prompt);
         assertTrue(prompt.contains("t_order"), "注入段须含命中表名:\n" + prompt);
         assertTrue(prompt.contains(DDL_ROW), "注入段须含 DDL 正文:\n" + prompt);
-        assertFalse(prompt.contains("sql.assert"),
+        assertFalse(prompt.replace(
+                        com.sixbean.testpike.common.util.ScriptStyleContract.hardRulesPromptSegment(), "")
+                .contains("sql.assert"),
                 "SQL 族白名单仍由旧闸管辖（动作可得性零漂移）:\n" + prompt);
         assertTrue(searchCalls.get() >= 1, "出厂开须发起检索");
     }

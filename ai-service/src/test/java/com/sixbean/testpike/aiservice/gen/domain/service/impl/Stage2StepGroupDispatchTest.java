@@ -96,12 +96,11 @@ class Stage2StepGroupDispatchTest {
         return """
                 {"version":"v2","caseId":"TC-dispatch-94","env":{"ENV":"dev","PACK":"none","DATA":"default"},
                  "setup":[{"action":"goto","description":"打开登录页%s","target":{"url":"{{ENV:BASE}}/login"}}],
-                 "steps":[{"action":"wait","description":"等待控件出现%s","target":{"css":"#u","chain":["css"]},"state":"visible"}]}"""
-                .formatted(marker, marker);
+                 "steps":[{"action":"wait","description":"\u7B49\u5F85\u63A7\u4EF6\u51FA\u73B0%s","target":{"css":"#u","chain":["css"]},"state":"visible"},                  {"action":"expect","description":"\u65AD\u8A00\u767B\u5F55\u6001\u53EF\u89C1","target":{"css":"#home","chain":["css"]}}]}"""                .formatted(marker, marker);
     }
 
     /** A draft that fails the action-JSON schema (no version / no env / no caseId). */
-    private static final String BROKEN_DSL = "{\"steps\":[{\"action\":\"click\"}]}";
+    private static final String BROKEN_DSL = "{\"steps\":[{\"action\":\"click\",\"description\":\"点击页面按钮\"}]}"; // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
 
     /** User prompts of every stage-2 model pass, in call order. */
     private final List<String> stage2Prompts = new ArrayList<>();
@@ -212,9 +211,9 @@ class Stage2StepGroupDispatchTest {
                 "第 3 组进度缺失: " + events);
         // One save: the merged whole carries every group's step.
         var steps = new ObjectMapper().readTree(savedScript()).path("steps");
-        assertEquals(3, steps.size(), "三组各 1 步合并后 3 步");
+        assertEquals(6, steps.size(), "三组各 2 步（无条件姿势门下每组含断言步）合并后 6 步"); // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
         assertTrue(steps.get(0).path("description").asText().contains("甲"));
-        assertTrue(steps.get(2).path("description").asText().contains("戊"));
+        assertTrue(steps.get(4).path("description").asText().contains("戊")); // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
     }
 
     @Test

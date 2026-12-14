@@ -92,9 +92,9 @@ class AiGenServiceImplFewshotWiringTest {
              "expectedResult":"跳转首页","priority":0,"confidence":1,"endType":"web"}""";
 
     private static final String STAGE2_JSON = "{\"version\":\"v2\",\"caseId\":\"TC-REG-001\",\"endType\":\"web\","
-            + "\"setup\":[{\"action\":\"goto\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}],"
-            + "\"steps\":[{\"action\":\"input\",\"target\":{\"css\":\"#username\",\"chain\":[\"css\"]},"
-            + "\"value\":\"u\"},{\"action\":\"expect\",\"target\":{\"text\":\"首页\"}}],"
+            + "\"setup\":[{\"action\":\"goto\",\"description\":\"打开目标页面\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+            + "\"steps\":[{\"action\":\"input\",\"description\":\"填写表单内容\",\"target\":{\"css\":\"#username\",\"chain\":[\"css\"]}," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+            + "\"value\":\"u\"},{\"action\":\"expect\",\"description\":\"断言预期结果\",\"target\":{\"text\":\"首页\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
             + "\"env\":{\"ENV\":\"dev\"}}";
 
     private final List<String> userMessages = new ArrayList<>();

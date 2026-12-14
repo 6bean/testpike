@@ -16,16 +16,50 @@ public final class ScriptStyleContract {
 
 
     public static String describe(List<ScriptStyleViolation> violations) {
+        // Same-signature steps ride ONE merged line (step list + single
+        // remediation segment): per-step repeats of the full suggestion
+        // pushed the joined verdict past the error-column limit and cut the
+        // guidance tail. The violation judgement itself is untouched.
+        List<String> keys = new ArrayList<>();
+        List<List<Integer>> stepNos = new ArrayList<>();
+        List<String> categories = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
+        List<String> suggestions = new ArrayList<>();
+        for (ScriptStyleViolation v : violations) {
+            String problem = v.problem().replaceFirst("^第 \\d+ 步", ""); // no-cjk-keep: LLM revision feedback corpus (business content)
+            String key = v.category() + "\u0000" + problem + "\u0000" + v.suggestion();
+            int at = keys.indexOf(key);
+            if (at < 0) {
+                keys.add(key);
+                stepNos.add(List.of(v.stepNo()));
+                categories.add(v.category());
+                problems.add(problem);
+                suggestions.add(v.suggestion());
+            } else {
+                List<Integer> merged = new ArrayList<>(stepNos.get(at));
+                merged.add(v.stepNo());
+                stepNos.set(at, List.copyOf(merged));
+            }
+        }
         StringBuilder sb = new StringBuilder();
-        violations.stream().limit(10).forEach(v -> {
+        int listed = 0;
+        for (int i = 0; i < Math.min(10, keys.size()); i++) {
             if (sb.length() > 0) {
                 sb.append("；");
             }
-            sb.append("第 ").append(v.stepNo()).append(" 步[").append(v.category()).append("]：")
-                    .append(v.problem()).append("；整改：").append(v.suggestion());
-        });
-        if (violations.size() > 10) {
-            sb.append("；另有 ").append(violations.size() - 10).append(" 条同类违例未列出");
+            StringBuilder nos = new StringBuilder();
+            for (Integer no : stepNos.get(i)) {
+                if (nos.length() > 0) {
+                    nos.append('/');
+                }
+                nos.append(no);
+            }
+            sb.append("第 ").append(nos).append(" 步[").append(categories.get(i)).append("]：") // no-cjk-keep: LLM revision feedback corpus (business content)
+                    .append(problems.get(i)).append("；整改：").append(suggestions.get(i)); // no-cjk-keep: LLM revision feedback corpus (business content)
+            listed += stepNos.get(i).size();
+        }
+        if (violations.size() > listed) {
+            sb.append("；另有 ").append(violations.size() - listed).append(" 条同类违例未列出"); // no-cjk-keep: LLM revision feedback corpus (business content)
         }
         return sb.toString();
     }
@@ -64,7 +98,8 @@ public final class ScriptStyleContract {
 
     
     private static final List<String> ASSERTION_PREFIXES =
-            List.of("expect", "net.assert", "console.assert", "sql.assert", "visual.assert", "erp.assert");
+            List.of("expect", "net.assert", "console.assert", "sql.assert",
+                    "visual.assert", "erp.assert", "app.assert");
 
     
     private static final List<String> CHAIN_REQUIRED_ACTIONS = List.of("click", "input", "select");
@@ -83,9 +118,10 @@ public final class ScriptStyleContract {
             + "- 每个动作步必须有 description，用中文写清这一步做什么、验证什么意图（缺失或非中文判不合格）；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
             + "- click/input/select 的 target.chain 至少给 1 项降级定位策略（css/xpath/text/role 组合），主定位失效时自动降级；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
             + "- 禁位置序号定位：css 的 :nth-child/:nth-of-type、xpath 的数字下标（如 li[2]）一律改 id/text/role/业务属性等稳定语义定位；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
-            + "- 脚本至少含一个断言步（expect 或 net.assert/console.assert/sql.assert），只操作不验证判不合格；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "- 脚本至少含一个断言步（expect 或 net.assert/console.assert/sql.assert/app.assert），只操作不验证判不合格；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
             + "- wait 步禁无定位符的固定 ms 硬等待，改 target+state（visible/hidden/attached/detached）条件等待；\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
-            + "- 口令/凭据类字段禁写明文字面值，改 {{ENV:键名}} 或 {{DATA:键名}} 占位符注入。\n"; // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "- 口令/凭据类字段禁写明文字面值，改 {{ENV:键名}} 或 {{DATA:键名}} 占位符注入；" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+            + "项目暂无可用键时在值位写 {{REFINE:用途说明}} 留待人工精化，派发执行前必须替换为真实值或已登记键。\n"; // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
 
     private ScriptStyleContract() {
     }

@@ -299,6 +299,56 @@ public class ScriptMechanicalGapFiller {
         normalizeNestedArray(container.path("elseSteps"), notes);
     }
 
+    /**
+     * Match-type canonical pass for the save door: folds expect-step synonyms
+     * onto the contract vocabulary (and the "must not be present" family onto
+     * the equivalent state=detached) while touching NOTHING else — no conn
+     * stamping, no step drops, no placeholder rewrites, so every other verdict
+     * still comes from the validator unchanged. Values without an equivalent
+     * are handed back as-is; the alias table stays the single source (R40) and
+     * the enum judgement itself is never relaxed.
+     */
+    public ScriptGapFillResult canonicalizeMatchTypes(String actionJson) {
+        JsonNode root;
+        try {
+            root = MAPPER.readTree(actionJson == null ? "" : actionJson);
+        } catch (Exception unparsable) {
+            return new ScriptGapFillResult(actionJson, List.of());
+        }
+        if (root == null || !root.isObject()) {
+            return new ScriptGapFillResult(actionJson, List.of());
+        }
+        List<String> notes = new ArrayList<>();
+        ObjectNode object = (ObjectNode) root;
+        canonicalizeStepArray(object.path("steps"), notes, false);
+        canonicalizeStepArray(object.path("setup"), notes, false);
+        try {
+            return new ScriptGapFillResult(MAPPER.writeValueAsString(object), notes);
+        } catch (Exception serialization) {
+            return new ScriptGapFillResult(actionJson, List.of());
+        }
+    }
+
+    /** The walk mirrors the core save-door validator: every nested container counts. */
+    private void canonicalizeStepArray(JsonNode array, List<String> notes, boolean nested) {
+        if (!array.isArray()) {
+            return;
+        }
+        int stepNo = 0;
+        for (JsonNode child : array) {
+            if (!(child instanceof ObjectNode step)) {
+                continue;
+            }
+            stepNo++;
+            if ("expect".equals(step.path("action").asText(""))) {
+                normalizeExpectMatchType(step,
+                        nested ? "嵌套步 " + stepNo + " " : "第 " + stepNo + " 步 ", notes);  // no-cjk-keep: zh on-screen wording pinned by tests/product ledger
+            }
+            canonicalizeStepArray(step.path("steps"), notes, true);
+            canonicalizeStepArray(step.path("elseSteps"), notes, true);
+        }
+    }
+
     private void normalizeNestedArray(JsonNode array, List<String> notes) {
         if (!array.isArray()) {
             return;

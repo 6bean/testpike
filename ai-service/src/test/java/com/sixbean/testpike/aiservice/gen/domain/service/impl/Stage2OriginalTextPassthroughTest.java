@@ -178,8 +178,8 @@ class Stage2OriginalTextPassthroughTest {
                     String content = system.contains("STAGE1_CASE_JSON")
                             ? GenTestFixtures.stage1Json()
                             : "{\"version\":\"v2\",\"caseId\":\"TC-REG-001\",\"endType\":\"web\","
-                              + "\"setup\":[{\"action\":\"goto\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}],"
-                              + "\"steps\":[{\"action\":\"expect\",\"target\":{\"text\":"
+                              + "\"setup\":[{\"action\":\"goto\",\"description\":\"打开目标页面\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+                              + "\"steps\":[{\"action\":\"expect\",\"description\":\"断言预期结果\",\"target\":{\"text\":" // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
                               + "\"结论：密码长度不足8位时提示错误\"}}],\"env\":{\"ENV\":\"dev\"}}";
                     return new LlmChatHandle(
                             new LlmChatResult(content, "openai", "routed-model", 100, 50, 20L),

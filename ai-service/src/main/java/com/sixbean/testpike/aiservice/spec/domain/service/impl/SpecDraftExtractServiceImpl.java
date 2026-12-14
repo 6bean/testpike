@@ -453,8 +453,9 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
                 // directive piece: the drafted endpoint titles and descriptions
                 // follow the UI locale the consumer bound from the message
                 // (same door as the sibling gen/mock heads).
-                "behavior-directive template read path unavailable; this extraction "
-                        + "run falls back to the built-in contract",
+                // Log-face label only: the degraded head is the conservative
+                // contract, so this stays a machine-readable template name.
+                TEMPLATE_NAME,
                 org.springframework.context.i18n.LocaleContextHolder
                         .getLocale().toLanguageTag());
     }

@@ -33,7 +33,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BatchBrowserTest {
 
     private static final String ACTION_JSON =
-            "{\"version\":\"v2\",\"steps\":[{\"action\":\"goto\",\"target\":{\"url\":\"http://demo.local/login\"}}]}";
+            "{\"version\":\"v2\",\"steps\":["
+                    + "{\"action\":\"goto\",\"description\":\"打开登录页，确认测试环境可访问\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"url\":\"http://demo.local/login\"}},"
+                    + "{\"action\":\"expect\",\"description\":\"断言登录页标题可见\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"text\":\"登录\"}}]}"; // no-cjk-keep: zh assertion value fixture (business content)
 
     @Autowired
     private BatchService batchService;

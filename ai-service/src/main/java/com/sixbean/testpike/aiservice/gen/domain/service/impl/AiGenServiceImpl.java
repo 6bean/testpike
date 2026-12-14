@@ -1952,6 +1952,28 @@ public class AiGenServiceImpl implements AiGenService {
     }
 
     /**
+ * Save-door match-type canonical pass : the core write gate
+ * rejects an out-of-enum matchType as a plain validation error and that code
+ * classifies as a service outage, so a contract-legal synonym (equals) must
+ * ride the SAME single-source alias table before every save attempt instead of
+ * burning a repair round or dead-ending the order. The pass folds nothing else:
+ * a value without an equivalent is submitted unchanged so the validator keeps
+ * its original verdict and wording (the enum judgement is never relaxed).
+ */
+    String canonicalizeMatchTypesAtSaveDoor(long taskId, String draft) {
+        if (draft == null || draft.isBlank()) {
+            return draft;
+        }
+        com.sixbean.testpike.common.genkit.ScriptGapFillResult folded =
+                new com.sixbean.testpike.common.genkit.ScriptMechanicalGapFiller()
+                        .canonicalizeMatchTypes(draft);
+        for (String note : folded.notes()) {
+            recordProcessEvent(taskId, "step", "保存前自动修正：" + note);  // no-cjk-keep: zh on-screen wording pinned by tests/product ledger
+        }
+        return folded.script();
+    }
+
+    /**
      * Script-channel format-residual stop-loss (V615 family, the stage-1
      * repairer form applied to the action-JSON output): the missing-item list
      * is named by the SAME ActionJsonValidator the ring checker uses (single
@@ -2210,7 +2232,7 @@ public class AiGenServiceImpl implements AiGenService {
      * order with the residual rejection named, so the markFailed path keeps
      * its plain-language cause unchanged.
      */
-    private String saveWithValidationRepairRounds(Stage2Scope scope, GeneratedCase view,
+    String saveWithValidationRepairRounds(Stage2Scope scope, GeneratedCase view,
                                                   long caseId, String draft) {
         int cap = repairFoldCap(coreGateway.getSysConfig("ai.repair.rounds"));
         String current = draft;
@@ -2223,6 +2245,7 @@ public class AiGenServiceImpl implements AiGenService {
                 current = JsonOutputExtractor.extractJson(askStage2(scope, view,
                         List.of("保存未通过脚本校验：" + rejection)));
             }
+            current = canonicalizeMatchTypesAtSaveDoor(scope.message().taskId(), current);
             try {
                 coreGateway.saveScript(caseId, "v2", current, 1, scope.message().operatorId());
                 if (attempt > 0) {
@@ -2283,7 +2306,10 @@ public class AiGenServiceImpl implements AiGenService {
                         ACTION_RETRY + 1,
                         draftBrief -> askStage2(scope, view, List.of(), null, stage2MountedForm),
                         (draft, ev) -> {
-                            List<String> disputes = verdictOnStage2Draft(draft, ev);
+                            List<String> disputes = verdictOnStage2Draft(draft, ev,
+                                    scope.message().requirementText());
+                            disputes = withCredentialKeySurface(disputes,
+                                    scope.message().projectId());
                             if (!stage2NoticeDone[0] && stage2MountedForm[0] != null
                                     && GenStructuredOutput.hasFormatResidual(disputes)) {
                                 stage2NoticeDone[0] = true;
@@ -2648,7 +2674,8 @@ public class AiGenServiceImpl implements AiGenService {
  * after the R87-C switch retirement (passing the schema is not passing the
  * posture rule).
  */
-    private List<String> verdictOnStage2Draft(String draft, List<String> evidence) {
+    private List<String> verdictOnStage2Draft(String draft, List<String> evidence,
+                                              String requirementOriginal) {
         // Closing-window diagnostic: verifier seam entry/exit, so the
         // next minimal family window names the exact step that goes silent after
         // the provider response. Behaviour-neutral.
@@ -2690,10 +2717,15 @@ public class AiGenServiceImpl implements AiGenService {
             // already reads): the frozen original-text block quotes the
             // requirement wording, so controls a pre-login probe can never
             // see stay legitimate references — no second evidence source.
+            // Free-text submits carry no anchor and therefore no block: the
+            // typed requirement text is that same original wording, so it
+            // backs the citation whenever no block was frozen this run
+            // (basis extension only — an unbacked name stays a dispute).
             String originalQuote = evidence.stream()
                     .filter(b -> b != null
                             && b.contains(OriginalTextBlockAssembler.OPEN_TAG))
-                    .findFirst().orElse("");
+                    .findFirst()
+                    .orElse(requirementOriginal == null ? "" : requirementOriginal);
             var refs = fidelityGate.controlRefs(draft, candidates, originalQuote, true);
             if (!refs.passed()) {
                 disputes.addAll(refs.disputes());
@@ -2704,7 +2736,39 @@ public class AiGenServiceImpl implements AiGenService {
         return disputes;
     }
 
-    
+    /**
+     * Revision-round key surface: a plaintext-credential rejection tells the
+     * model to switch to {@code {{ENV:key}}}/{{DATA:key}} placeholders, but a
+     * model that has never seen the project's real key names cannot produce a
+     * resolvable key, so the targeted revision reproduced the same rejection
+     * every round. When the posture gate names that family, the revision
+     * feedback rides the key surface read through the existing gate component
+     * (no second read source). The rejection judgement itself is untouched —
+     * literals stay refused; only the repair instruction gains the usable key
+     * list. A null gate slot or an unreadable source keeps the feedback
+     * byte-for-byte (no fake guide on an outage).
+     */
+    private List<String> withCredentialKeySurface(List<String> disputes, long projectId) {
+        if (stepVariableKeySets == null || disputes.isEmpty()) {
+            return disputes;
+        }
+        boolean credentialRejection = disputes.stream()
+                .anyMatch(d -> d != null && d.contains(com.sixbean.testpike.common.util
+                        .ScriptStyleContract.CATEGORY_PLAINTEXT_CREDENTIAL));
+        if (!credentialRejection) {
+            return disputes;
+        }
+        StepVariableKeySets.KeySets loaded = stepVariableKeySets.load(projectId);
+        if (loaded == null) {
+            log.warn("Credential repair advice stays template-only (variable key"
+                    + " source unreachable) projectId={}", projectId);
+            return disputes;
+        }
+        List<String> guided = new ArrayList<>(disputes);
+        guided.add(StepVariableKeySets.keySurfaceGuide(loaded));
+        return guided;
+    }
+
     private void backfillModelOnFallback(long taskId, LlmEndpointConfig primary,
                                          LlmEndpointConfig active,
                                          AtomicReference<String> markedModel) {
@@ -3372,7 +3436,10 @@ public class AiGenServiceImpl implements AiGenService {
         return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
                 STAGE1_TEMPLATE_NAME, STAGE1_TEMPLATE_DOMAIN,
                 contract,
-                "case-generation stage-1 behaviour-directive template read unavailable, falling back to the built-in contract this run")
+                // Log-face label only: this note never enters the prompt — the
+                // degraded head is the conservative contract below, so the label
+                // stays a machine-readable template name (R79 code/log face).
+                STAGE1_TEMPLATE_NAME)
                 + "\n" + langInstruction(lang)
                 // One output-language clause per assembly from the
                 // shared directive piece (R40) — the generation prose follows

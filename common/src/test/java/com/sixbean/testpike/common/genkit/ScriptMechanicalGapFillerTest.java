@@ -206,4 +206,66 @@ class ScriptMechanicalGapFillerTest {
         JsonNode nested = steps(result.script()).get(0).path("steps").get(0);
         assertEquals("exact", nested.path("matchType").asText());
     }
+
+    /**
+     * Save-door pass folds ONLY the match-type vocabulary: unlike the full fill
+     * it drops no sql step, stamps no conn and rewrites no placeholder, so the
+     * core validator keeps every other verdict byte-for-byte.
+     */
+    @Test
+    void saveDoorPass_foldsSynonymsOnly_otherMechanicalRewritesUntouched() throws Exception {
+        String draft = script("[{\"action\":\"sql.assert\",\"conn\":\"\",\"sql\":\"SELECT 1\","
+                + "\"expect\":{\"rowCountAtLeast\":1},\"description\":\"{{DATA:brand.code}}\"},"
+                + "{\"action\":\"expect\",\"target\":{\"text\":\"登录成功\"},"  // no-cjk-keep: zh on-screen wording pinned by tests/product ledger
+                + "\"matchType\":\"equals\",\"description\":\"断言登录成功\"},"  // no-cjk-keep: zh on-screen wording pinned by tests/product ledger
+                + "{\"action\":\"expect\",\"target\":{\"text\":\"x\"},"
+                + "\"matchType\":\"fuzzy\",\"description\":\"保留由校验器判\"}]");  // no-cjk-keep: zh on-screen wording pinned by tests/product ledger
+        var result = filler.canonicalizeMatchTypes(draft);
+        JsonNode steps = steps(result.script());
+        assertEquals(3, steps.size(), "no step is dropped on the canonical pass");
+        assertEquals("", steps.get(0).path("conn").asText(), "conn left for the full fill pass");
+        assertEquals("{{DATA:brand.code}}", steps.get(0).path("description").asText(),
+                "placeholders untouched on this pass");
+        assertEquals("exact", steps.get(1).path("matchType").asText());
+        assertEquals("fuzzy", steps.get(2).path("matchType").asText(),
+                "no equivalent: the validator keeps its own verdict");
+        assertEquals(1, result.notes().size(), String.valueOf(result.notes()));
+        assertTrue(result.notes().get(0).contains("equals"), result.notes().get(0));
+    }
+
+    /** The canonical walk mirrors the save-door validator: setup rows and elseSteps containers. */
+    @Test
+    void saveDoorPass_setupArrayAndElseSteps_folded() throws Exception {
+        String draft = "{\"version\":\"v2\",\"setup\":[{\"action\":\"expect\","
+                + "\"target\":{\"text\":\"就绪\"},\"matchType\":\"include\"}],"  // no-cjk-keep: zh on-screen wording pinned by tests/product ledger
+                + "\"steps\":[{\"action\":\"if\",\"condition\":\"{{VAR:1.flag}}\",\"elseSteps\":["
+                + "{\"action\":\"expect\",\"target\":{\"css\":\"#e\"},\"matchType\":\"equals\"}]}]}";
+        var result = filler.canonicalizeMatchTypes(draft);
+        JsonNode root = mapper.readTree(result.script());
+        assertEquals("contains", root.path("setup").get(0).path("matchType").asText());
+        assertEquals("exact",
+                root.path("steps").get(0).path("elseSteps").get(0).path("matchType").asText());
+        assertEquals(2, result.notes().size(), String.valueOf(result.notes()));
+    }
+
+    /** Absence family keeps its contract-equivalent rewrite on the canonical pass too. */
+    @Test
+    void saveDoorPass_absenceFamily_foldedToDetached() throws Exception {
+        String draft = script("[{\"action\":\"expect\",\"target\":{\"text\":\"失败提示\"},"  // no-cjk-keep: zh on-screen wording pinned by tests/product ledger
+                + "\"matchType\":\"absent\",\"description\":\"断言不再出现失败提示\"}]");  // no-cjk-keep: zh on-screen wording pinned by tests/product ledger
+        var result = filler.canonicalizeMatchTypes(draft);
+        JsonNode step = steps(result.script()).get(0);
+        assertFalse(step.has("matchType"), "non-contract type replaced by the detached state");
+        assertEquals("detached", step.path("state").asText());
+        assertEquals(1, result.notes().size());
+    }
+
+    /** An unparsable draft is handed back untouched: the validator keeps its verdict. */
+    @Test
+    void saveDoorPass_unparsableDraft_returnedUnchanged() {
+        String draft = "not a json {{{";
+        var result = filler.canonicalizeMatchTypes(draft);
+        assertEquals(draft, result.script());
+        assertEquals(List.of(), result.notes());
+    }
 }

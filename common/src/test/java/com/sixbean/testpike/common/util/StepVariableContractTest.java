@@ -20,6 +20,35 @@ class StepVariableContractTest {
     private static final Set<String> ENV_KEYS = Set.of("BASE_URL", "ROLE_PAGE_ONLY");
     private static final Set<String> DATA_KEYS = Set.of("BRAND_ID_OTHER", "BRAND_NAME");
 
+    /**
+     * The authorised refinement marker is a legal unresolved state at the save
+     * door (the project carries no resolvable key to name) and the single
+     * detection source the dispatch gate reads. Unknown dialect prefixes stay
+     * fabricated: one judgement piece, no second exemption.
+     */
+    @Test
+    void refinementMarkerSavesLegallyButStaysDetectableAsUnresolved() {
+        List<StepVariableContract.Violation> violations = StepVariableContract.validate(
+                "type {{REFINE:test account password}} into the password box", ENV_KEYS, DATA_KEYS);
+        assertTrue(violations.isEmpty(),
+                "the authorised refinement marker is legal to save: " + violations);
+
+        assertTrue(StepVariableContract.hasRefinement("type {{REFINE:test account password}}"),
+                "the marker must be detected through this single source");
+        assertEquals(2, StepVariableContract.refinementCount("a {{REFINE:x1}} b {{REFINE:x2}} c"),
+                "the count feeds the dispatch refusal sentence");
+        assertFalse(StepVariableContract.hasRefinement("normal step {{ENV:BASE_URL}}"),
+                "a resolvable placeholder is not a refinement marker");
+        assertFalse(StepVariableContract.hasRefinement("plain text without markers"),
+                "plain text carries no marker");
+
+        List<StepVariableContract.Violation> fabricated = StepVariableContract.validate(
+                "{{LOCATOR:login_btn}}", ENV_KEYS, DATA_KEYS);
+        assertFalse(fabricated.isEmpty(),
+                "non-REFINE unknown prefixes stay rejected (no relaxation of the fabricated family)");
+        assertEquals(StepVariableContract.Kind.FABRICATED, fabricated.get(0).kind());
+    }
+
     @Test
     void extractsEnvironmentAndDataReferencesInOrderWithoutDuplicates() {
         List<StepVariableContract.Ref> refs = StepVariableContract.refsOf(

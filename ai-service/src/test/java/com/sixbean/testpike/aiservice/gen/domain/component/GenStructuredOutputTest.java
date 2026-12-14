@@ -130,4 +130,31 @@ class GenStructuredOutputTest {
                 "goto carries its url at the step level (04 §2.1), so the schema must allow it: "
                         + stepProps);
     }
+
+    /**
+     * Single-channel retry burst: the posture checker (ScriptStyleContract)
+     * rejects every step that lacks a non-blank Chinese description, and that
+     * door is unconditional after the switch retirement. The live default
+     * generation row carries structured_output=1, so the schema — not the
+     * prompt mirror segment — decides what constrained decoding emits; with
+     * description left optional every ring round re-rolled the
+     * description-free shape and the task died on FORMAT_ERROR after the
+     * bounded revisions. Same lesson family as the validator-required
+     * caseId/env/url row above: a field the always-on checker demands belongs
+     * in the step required set, for both steps and setup.
+     */
+    @Test
+    void scriptSchemaRequiresStepDescriptionBecauseStyleGateMandatesIt() {
+        JsonNode scriptSchema = GenStructuredOutput.schemaFor(GenStructuredOutput.SCRIPT_CONTRACT);
+        for (String stepArray : List.of("steps", "setup")) {
+            JsonNode item = scriptSchema.path("properties").path(stepArray).path("items");
+            String stepRequired = item.path("required").toString();
+            assertTrue(stepRequired.contains("description"),
+                    "posture checker rejects any step without a Chinese description, so the "
+                            + "schema must require it on " + stepArray + ": " + stepRequired);
+            assertTrue(item.path("properties").has("description"),
+                    "description stays declared while becoming required: "
+                            + item.path("properties"));
+        }
+    }
 }

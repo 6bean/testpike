@@ -875,7 +875,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -1985,23 +1985,29 @@ async function submitBatch(): Promise<void> {
           items: expandedPreviewItems.value,
         }
       : payload
-    // 3. confirm dialog: count + estimated tokens + cost (multiplier line when previewing)
-    await ElMessageBox.confirm(
+    // 3. confirm dialog: one rendered row per fact group (count+limit,
+    //    tokens+cost, optional multiplier/auto lines, footer note). The body
+    //    is composed as element rows instead of an HTML string so the locale
+    //    sentences stay plain text — html-message mode kept tripping the
+    //    vue-i18n "Detected HTML in message" warning in every E2E collector.
+    const confirmRows = [
       t('aiGenerate.confirmBodyA', {
         count: previewActive.value ? finalPayload.items.length : est.count,
         max: est.maxCount,
-      }) +
-        t('aiGenerate.confirmBodyB', { tokens: est.estimatedTokens.toLocaleString(), cost: est.estimatedCostYuan.toFixed(4) }) +
-        multiplierLine +
-        (autoExpanded ? t('aiGenerate.confirmAutoLine') : '') +
-        (autoEnumFailed ? t('aiGenerate.confirmAutoFailedLine') : '') +
-        t('aiGenerate.confirmBodyC'),
+      }),
+      t('aiGenerate.confirmBodyB', { tokens: est.estimatedTokens.toLocaleString(), cost: est.estimatedCostYuan.toFixed(4) }),
+    ]
+    if (multiplierLine) confirmRows.push(multiplierLine)
+    if (autoExpanded) confirmRows.push(t('aiGenerate.confirmAutoLine'))
+    if (autoEnumFailed) confirmRows.push(t('aiGenerate.confirmAutoFailedLine'))
+    confirmRows.push(t('aiGenerate.confirmBodyC'))
+    await ElMessageBox.confirm(
+      h('div', { class: 'batch-confirm-body' }, confirmRows.map((row) => h('p', { class: 'batch-confirm-line' }, row))),
       t('aiGenerate.confirmTitle'),
       {
         confirmButtonText: t('aiGenerate.confirmOk'),
         cancelButtonText: t('aiGenerate.confirmCancel'),
         type: 'warning',
-        dangerouslyUseHTMLString: true,
         customClass: 'batch-confirm-dialog',
       },
     )

@@ -55,9 +55,9 @@ class AiGenServiceImplPageWriteRiskWiringTest {
              "expectedResult":"保存一次","priority":1,"confidence":1,"endType":"web"}""";
 
     private static final String STAGE2_JSON = "{\"version\":\"v2\",\"caseId\":\"TC-REG-001\",\"endType\":\"web\","
-            + "\"setup\":[{\"action\":\"goto\",\"target\":{\"url\":\"{{ENV:URL}}/notes\"}}],"
-            + "\"steps\":[{\"action\":\"input\",\"target\":{\"css\":\"#note\",\"chain\":[\"css\"]},\"value\":\"a\"},"
-            + "{\"action\":\"expect\",\"target\":{\"text\":\"已保存\"}}],"
+            + "\"setup\":[{\"action\":\"goto\",\"description\":\"打开目标页面\",\"target\":{\"url\":\"{{ENV:URL}}/notes\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+            + "\"steps\":[{\"action\":\"input\",\"description\":\"填写表单内容\",\"target\":{\"css\":\"#note\",\"chain\":[\"css\"]},\"value\":\"a\"}," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+            + "{\"action\":\"expect\",\"description\":\"断言预期结果\",\"target\":{\"text\":\"已保存\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
             + "\"env\":{\"ENV\":\"dev\"}}";
 
     private void stubBase() {

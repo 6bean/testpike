@@ -35,7 +35,9 @@ class AppautoRecordDraftServiceTest {
 
     private static final String BASE_SCRIPT =
             "{\"version\":\"v2\",\"steps\":["
-                    + "{\"action\":\"app.launch\",\"target\":{\"pkg\":\"com.demo\"}}]}";
+                    + "{\"action\":\"app.launch\",\"description\":\"启动演示应用\",\"target\":{\"pkg\":\"com.demo\"}}," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "{\"action\":\"app.assertText\",\"description\":\"断言演示应用已进入首页\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"text\":\"欢迎\"},\"value\":\"欢迎\"}]}"; // no-cjk-keep: zh assertion value fixture (business content)
 
     @Autowired
     private AppautoRecordDraftService draftService;
@@ -246,7 +248,7 @@ class AppautoRecordDraftServiceTest {
         ScriptInfo script = scriptService.getByCaseId(caseId);
         assertEquals(2, script.version());
         assertEquals(done.scriptVersion(), script.version());
-        assertEquals(3, stepCount(script.actionJson()), "原 1 步+勾选 2 步=尾追合并 3 步");
+        assertEquals(4, stepCount(script.actionJson()), "原 2 步（含断言）+勾选 2 步=尾追合并 4 步"); // no-cjk-keep: zh assertion message (business fixture wording)
         assertTrue(script.actionJson().contains("app.launch"), "既有步零丢失");
     }
 
