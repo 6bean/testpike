@@ -31,6 +31,16 @@ public final class StepVariableContract {
     /** Prefixes the platform resolves; everything else is a fabricated dialect. */
     private static final Set<String> RESOLVABLE_PREFIXES = Set.of("ENV", "DATA", "VAR", "CRED");
 
+    /**
+     * Authorised "needs human refinement" marker: a project with no registered
+     * key still has to store a credential-free step, so the value slot carries
+     * {@code {{REFINE:purpose}}} instead of a literal. Saving is legal; the
+     * dispatch gate refuses to queue a task while any marker remains, and the
+     * executor never resolves this prefix (the literal-write hazard the gate
+     * prevents). One detection source for both doors.
+     */
+    public static final String REFINEMENT_PREFIX = "REFINE";
+
     private static final Pattern REFERENCE =
             Pattern.compile("\\{\\{\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*([^}]*?)\\s*\\}\\}");
 
@@ -72,6 +82,8 @@ public final class StepVariableContract {
         DATA,
         /** Resolvable prefix whose key shape cannot be built or resolved anywhere. */
         MALFORMED_KEY,
+        /** Authorised unresolved marker (save legal, dispatch blocked until refined). */
+        REFINE,
         FABRICATED
     }
 
@@ -96,6 +108,8 @@ public final class StepVariableContract {
                 } else {
                     refs.add(new Ref(Kind.MALFORMED_KEY, key, token));
                 }
+            } else if (REFINEMENT_PREFIX.equals(prefix)) {
+                refs.add(new Ref(Kind.REFINE, key, token));
             } else if (!RESOLVABLE_PREFIXES.contains(prefix)) {
                 refs.add(new Ref(Kind.FABRICATED, prefix, token));
             }
@@ -135,6 +149,10 @@ public final class StepVariableContract {
                                 + "：键名必须为字母或下划线开头、仅含字母/数字/下划线（最长 64 字），" // no-cjk-keep: key shape the pool guard and executor accept
                                 + "环境表与造数池都会拒绝其他形态的键名。修法：把该步引用改为合法键名" // no-cjk-keep: executable repair verb
                                 + "（或本项目已存在的键），或直接在步骤里写值，再重新生成该用例。")); // no-cjk-keep: executable repair verb
+                case REFINE -> {
+                    // Authorised unresolved shape: legal to save, blocked at the
+                    // dispatch door by refinementCount (same detection source).
+                }
                 case FABRICATED -> violations.add(new Violation(Kind.FABRICATED, ref.key(), ref.token(),
                         "步骤引用了平台不解析的自造变量 " + ref.token() // no-cjk-keep: operator-facing refusal wording, pre-existing contract text shape
                                 + "：执行器只解析 {{ENV:键}}、{{DATA:键}}、{{VAR:键}} 与 {{CRED:键}}。" // no-cjk-keep: operator-facing refusal wording
@@ -145,6 +163,22 @@ public final class StepVariableContract {
             }
         }
         return violations;
+    }
+
+    /** True when the text still carries at least one authorised refinement marker. */
+    public static boolean hasRefinement(String text) {
+        return refinementCount(text) > 0;
+    }
+
+    /** Distinct refinement markers carried by the text (the dispatch refusal count). */
+    public static int refinementCount(String text) {
+        int markers = 0;
+        for (Ref ref : refsOf(text)) {
+            if (ref.kind() == Kind.REFINE) {
+                markers++;
+            }
+        }
+        return markers;
     }
 
     /** One user-facing sentence naming the count and every rejected token. */
@@ -170,6 +204,7 @@ public final class StepVariableContract {
             case ENV -> "{{ENV:" + violation.key() + "}}";
             case DATA -> "{{DATA:" + violation.key() + "}}";
             case MALFORMED_KEY -> violation.token();
+            case REFINE -> violation.token();
             case FABRICATED -> "{{" + violation.key() + ":..}}";
         };
     }
@@ -179,6 +214,7 @@ public final class StepVariableContract {
             case ENV -> "环境变量未定义"; // no-cjk-keep: operator-facing refusal reason
             case DATA -> "造数键未定义"; // no-cjk-keep: operator-facing refusal reason
             case MALFORMED_KEY -> "键名不合法平台无法解析"; // no-cjk-keep: operator-facing refusal reason
+            case REFINE -> "需人工精化后派发"; // no-cjk-keep: operator-facing refusal reason
             case FABRICATED -> "自造变量平台不解析"; // no-cjk-keep: operator-facing refusal reason
         };
     }

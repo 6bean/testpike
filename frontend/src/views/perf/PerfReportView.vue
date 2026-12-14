@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { bizErrorMsg } from '@/utils/bizError'
+import { resolveBizMessage } from '@/utils/bizErrorLocale'
 import {
   buildPerfReport,
   comparePerfRuns,
@@ -423,12 +424,12 @@ function ceilingRowClass({ row }: { row: { step: number; passed: boolean } }) {
           class="perf-report__residual-section"
           data-test="perf-residual-section"
         >
-          <p class="perf-report__residual-sec-title">{{ sec.title }}</p>
+          <p class="perf-report__residual-sec-title">{{ resolveBizMessage(sec.title, sec.title.msg) }}</p>
           <ol class="perf-report__residual-items">
-            <li v-for="(item, j) in sec.items" :key="j">{{ item }}</li>
+            <li v-for="(item, j) in sec.items" :key="j">{{ resolveBizMessage(item, item.msg) }}</li>
           </ol>
         </div>
-        <p class="perf-report__foot" data-test="perf-residual-boundary">{{ report.residualGuide.boundaryNote }}</p>
+        <p class="perf-report__foot" data-test="perf-residual-boundary">{{ resolveBizMessage(report.residualGuide.boundaryNote, report.residualGuide.boundaryNote.msg) }}</p>
       </div>
 
       <!-- U-8 layer 4: caliber footnote with a copy affordance (review threads quote it verbatim). -->

@@ -1,13 +1,18 @@
 
-import uuid
 
 import httpx
 import pytest
-from playwright.sync_api import expect
-
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, click_after_mount, nav_to, sql_query, MOUNT_BUDGET_MS
+from conftest import (
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    nav_to,
+    sql_query,
+)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
-
+from playwright.sync_api import expect
 
 
 def _login(username: str, password: str) -> str | None:
@@ -30,7 +35,6 @@ def _mk_config(api, key, value, group="系统", vtype="string", encrypt=0, desc=
 
 
 def _cleanup(api, keys):
-    pass
     r = api.get("/configs")
     for x in r.json().get("data", []):
         if x.get("configKey") in keys:
@@ -39,7 +43,6 @@ def _cleanup(api, keys):
 
 
 def test_k8_config_crud(logged_in, collectors, api_client, uniq):
-    pass
     page = logged_in
     key = f"e2e.k8.plain.{uniq}"
 
@@ -75,12 +78,20 @@ def test_k8_config_crud(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="config-page"]')).to_be_visible()
         expect(page.locator('[data-test="config-plain"]:has-text("99")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-        _mk_config(api_client, f"e2e.k8.sec.{uniq}", "1", group="安全", desc="E2E 安全分组")
+        # R98: derive the group total from the same source (live table) instead of a
+        # literal seed number — the R72 retirement batch moved the seed 12 -> 11, so a
+        # hardcoded 13 went stale while the created row itself landed correctly.
         click_after_mount(page.locator('[data-test="config-group-filter"]').get_by_text("安全", exact=True))  # no-cjk-keep: on-screen group label is the click target
         expect(page.locator('[data-test="config-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        sec_baseline = page.locator('[data-test="config-table"] tbody tr').count()
+        assert sec_baseline >= 1, f"security group seed rows should not be empty, got {sec_baseline}"
+
+        _mk_config(api_client, f"e2e.k8.sec.{uniq}", "1", group="安全", desc="E2E 安全分组")  # no-cjk-keep: on-screen group label is the fixture value
+        page.locator('[data-test="config-group-filter"]').get_by_text("全部", exact=True).click()  # no-cjk-keep: on-screen group label is the click target
+        click_after_mount(page.locator('[data-test="config-group-filter"]').get_by_text("安全", exact=True))  # no-cjk-keep: on-screen group label is the click target
         expect(page.locator(f'code:has-text("e2e.k8.sec.{uniq}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         sec_count = page.locator('[data-test="config-table"] tbody tr').count()
-        assert sec_count == 13, f"安全分组应 13 条（种子 12+新增 1）, got {sec_count}"
+        assert sec_count == sec_baseline + 1, f"security group rows should be baseline {sec_baseline}+1, got {sec_count}"
 
         page.locator('[data-test="config-group-filter"]').get_by_text("全部", exact=True).click()
         row = page.locator(f'tr:has(code:text-is("{key}"))')
@@ -97,7 +108,6 @@ def test_k8_config_crud(logged_in, collectors, api_client, uniq):
 
 
 def test_k8_config_appauto_group(logged_in, collectors, api_client, uniq):
-    pass
     page = logged_in
     key = f"e2e.k8.appauto.{uniq}"
 
@@ -132,7 +142,6 @@ def test_k8_config_appauto_group(logged_in, collectors, api_client, uniq):
 
 
 def test_k8_config_sensitive(logged_in, collectors, api_client, uniq):
-    pass
     page = logged_in
     key = f"e2e.k8.secret.{uniq}"
     secret_val = f"sk-e2e-secret-{uniq}"
@@ -159,7 +168,7 @@ def test_k8_config_sensitive(logged_in, collectors, api_client, uniq):
         r = api_client.get("/configs")
         updated = [x for x in r.json()["data"] if x.get("configKey") == key]
         assert updated and updated[0].get("configValue") == "******", "更新后仍打码"
-        r = api_client.get(f"/configs")
+        r = api_client.get("/configs")
         assert r.status_code == 200
 
         assert_no_errors(collectors, "K8 敏感配置")
@@ -169,7 +178,6 @@ def test_k8_config_sensitive(logged_in, collectors, api_client, uniq):
 
 
 def test_k8_config_permission(page, collectors, uniq):
-    pass
     token = _login("tester", "tester123")
     if not token:
         pytest.skip("本地无 tester 种子用户（权限场景由 L4 覆盖）")

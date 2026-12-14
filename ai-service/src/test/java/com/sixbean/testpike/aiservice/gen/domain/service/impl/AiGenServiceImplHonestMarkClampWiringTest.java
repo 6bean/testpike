@@ -173,7 +173,8 @@ class AiGenServiceImplHonestMarkClampWiringTest {
     private static final String STAGE2_NO_CLAIM_SCRIPT = """
             {"version":"v2","caseId":"TC-honest-68411","env":{"ENV":"dev","PACK":"none","DATA":"default"},
              "steps":[{"action":"click","description":"点击查询按钮",
-                       "target":{"css":"#query","chain":["css"]}}]}""";
+                       "target":{"css":"#query","chain":["css"]}},
+                      {"action":"expect","description":"\u65AD\u8A00\u7ED3\u679C\u533A\u51FA\u73B0",                       "target":{"css":"#result","chain":["css"]}}]}""";
 
     @Test
     void stage2MarkedScriptRaisesTheSavedCaseToLevel2() {

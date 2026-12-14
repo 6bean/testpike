@@ -313,6 +313,19 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         if (input.actionJson() == null || input.actionJson().isBlank()) {
             throw new ServiceException("动作 JSON 不能为空——请在「用例详情」点「生成脚本」产出脚本后再发起试运行", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.script_required");
         }
+        // Authorised refinement markers are a legal save state but never a
+        // runnable one: the executor cannot resolve {{REFINE:..}}, so the
+        // marker text would land literally in the field. Same detection piece
+        // as the save door (no second exemption, R40).
+        int refinementMarkers = com.sixbean.testpike.common.util.StepVariableContract
+                .refinementCount(input.actionJson());
+        if (refinementMarkers > 0) {
+            throw new ServiceException("脚本里有 " + refinementMarkers // no-cjk-keep: operator-facing refusal wording for the dispatch gate, fallback mirror of exec.preflight.refinement_pending
+                    + " 处「需人工精化」占位（{{REFINE:用途说明}}），禁止派发——请在「脚本编辑页」把每处占位替换为真实值或已登记的变量键后保存，" // no-cjk-keep: operator-facing refusal wording (R63 three-element: count + entry path)
+                    + "或先在项目设置「环境配置」「造数工厂」登记键后重新生成", // no-cjk-keep: operator-facing refusal wording (repair verb, mirrors the locale sentence)
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("exec.preflight.refinement_pending", refinementMarkers);
+        }
         if (input.envId() == null) {
             throw new ServiceException("请选择执行环境（开发/测试/预发/生产）——请在「选择执行环境」下拉中选择环境后重试", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.env_required");
         }

@@ -63,9 +63,9 @@ class AiGenServiceImplClarifyParkWiringTest {
             + "\"options\":[\"From the selected requirement point\",\"From the whole requirement document\"],\"missingSlot\":\"generation scope\"}";
 
     private static final String STAGE2_JSON = "{\"version\":\"v2\",\"caseId\":\"TC-PARK-001\",\"endType\":\"web\","
-            + "\"setup\":[{\"action\":\"goto\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}],"
-            + "\"steps\":[{\"action\":\"click\",\"target\":{\"css\":\"#login-btn\",\"chain\":[\"css\"]}},"
-            + "{\"action\":\"expect\",\"target\":{\"text\":\"login lands on the home page\"}}],"
+            + "\"setup\":[{\"action\":\"goto\",\"description\":\"打开目标页面\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+            + "\"steps\":[{\"action\":\"click\",\"description\":\"点击页面按钮\",\"target\":{\"css\":\"#login-btn\",\"chain\":[\"css\"]}}," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+            + "{\"action\":\"expect\",\"description\":\"断言预期结果\",\"target\":{\"text\":\"login lands on the home page\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
             + "\"env\":{\"ENV\":\"dev\",\"PACK\":\"p\",\"DATA\":\"d\"}}";
 
     private final ObjectMapper mapper = new ObjectMapper();

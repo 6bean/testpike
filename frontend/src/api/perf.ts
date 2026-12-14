@@ -1,5 +1,6 @@
 import { postMultipart, request } from './request'
 import { fetchAndDownloadBlob } from '@/utils/exportDownload'
+import type { ErrorContractBody } from '@/utils/bizErrorLocale'
 
 
 
@@ -155,17 +156,25 @@ export interface PerfReportView {
   residualGuide: PerfResidualGuideView | null
 }
 
-/** One cleanup-instruction section (title + action items, core single source). */
+/** Guide sentence shape: the shared error contract plus a mandatory English
+ *  fallback (the guide is always emitted with readable msg, never key-only). */
+export interface PerfResidualGuideSentence extends ErrorContractBody {
+  msg: string
+}
+
+/** One cleanup-instruction section (title + action items, core single source).
+ * Every sentence is a keyed contract so the shared resolver renders it in the
+ * reader's language; msg keeps the English fallback for dictionary gaps. */
 export interface PerfResidualGuideSection {
-  title: string
-  items: string[]
+  title: PerfResidualGuideSentence
+  items: PerfResidualGuideSentence[]
 }
 
 /** Guide payload mirrored from PerfResidualGuide.build (mode/sections/boundaryNote). */
 export interface PerfResidualGuideView {
   mode: string
   sections: PerfResidualGuideSection[]
-  boundaryNote: string
+  boundaryNote: PerfResidualGuideSentence
 }
 
 /** One staircase step of the ceiling walk (nominal rate caliber, core single source). */

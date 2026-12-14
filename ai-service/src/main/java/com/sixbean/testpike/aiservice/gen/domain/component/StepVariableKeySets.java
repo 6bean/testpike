@@ -91,6 +91,46 @@ public final class StepVariableKeySets {
         return sets != null;
     }
 
+    /**
+     * Revision-round guide line over the two key sets: the plaintext-credential
+     * rejection tells the model to switch to {@code {{ENV:key}}} /
+     * {@code {{DATA:key}}} placeholders, and this line is the part it was never
+     * shown — the project's real key names, so a targeted revision can pick a
+     * resolvable key instead of repeating the literal (the rejection otherwise
+     * self-heals into the same rejection). Rendered only from a readable load;
+     * an unreadable source never gets here (no fake guide).
+     * <p>
+     * A project with no keys at all gets a different sentence: locking the
+     * model onto an empty reference set is unsatisfiable by construction, so
+     * every revision round would keep the literal (observed live on a batch
+     * task). That side instead routes the repair to the honest manual-refinement
+     * mark and names the two entries where keys are created. A half-empty
+     * surface keeps the locked list on the readable side and explicitly forbids
+     * the placeholder shape of the empty side.
+     *
+     * @param sets the loaded key surface (non-null — callers guard first)
+     * @return one prompt line: either the usable key list or the empty-surface
+     *         repair route
+     */
+    public static String keySurfaceGuide(KeySets sets) {
+        boolean envEmpty = sets.envKeys() == null || sets.envKeys().isEmpty();
+        boolean dataEmpty = sets.dataKeys() == null || sets.dataKeys().isEmpty();
+        if (envEmpty && dataEmpty) {
+            return "项目本单暂无可引用的真实变量键：口令/凭据整改禁写明文字面值、也禁自造键名占位符——" // no-cjk-keep: zh guide line sent to the LLM provider (business traffic, not UI copy)
+                    + "可行修法是在该步值位写 {{REFINE:用途说明}} 标注需人工精化后照常提交（人工精化并评审放行后才能派发执行），" // no-cjk-keep: zh guide line sent to the LLM provider (business traffic, not UI copy)
+                    + "或先到项目详情「环境配置」→「环境参数」与「自动造数」→「数据池」配置键后重新发起生成。"; // no-cjk-keep: zh guide line sent to the LLM provider (business traffic, not UI copy)
+        }
+        return "项目本单可用的真实变量键面（口令/凭据整改只能引用下列键名，禁明文字面值、禁自造键名）：" // no-cjk-keep: zh guide line sent to the LLM provider (business traffic, not UI copy)
+                + "环境参数键=" + joinOrForbid(sets.envKeys(), "{{ENV:键名}}") // no-cjk-keep: zh guide line sent to the LLM provider (business traffic, not UI copy)
+                + "；数据池键=" + joinOrForbid(sets.dataKeys(), "{{DATA:键名}}") + "。"; // no-cjk-keep: zh guide line sent to the LLM provider (business traffic, not UI copy)
+    }
+
+    private static String joinOrForbid(Set<String> keys, String placeholderShape) {
+        return keys == null || keys.isEmpty()
+                ? "本单未配置（该侧禁引用 " + placeholderShape + "）" // no-cjk-keep: zh empty-side marker in the LLM guide line
+                : String.join("、", keys); // no-cjk-keep: zh enumeration separator in the LLM guide line
+    }
+
     /** Union of the params section keys over every environment config row. */
     public static Set<String> envKeysOfAll(List<String> configs) {
         Set<String> keys = new LinkedHashSet<>();

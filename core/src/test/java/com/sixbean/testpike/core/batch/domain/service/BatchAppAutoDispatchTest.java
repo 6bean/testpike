@@ -40,14 +40,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BatchAppAutoDispatchTest {
 
     private static final String WEB_ACTION_JSON =
-            "{\"version\":\"v2\",\"steps\":[{\"action\":\"goto\",\"target\":{\"url\":\"http://demo.local/login\"}}]}";
+            "{\"version\":\"v2\",\"steps\":["
+                    + "{\"action\":\"goto\",\"description\":\"打开登录页，确认测试环境可访问\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"url\":\"http://demo.local/login\"}},"
+                    + "{\"action\":\"expect\",\"description\":\"断言登录页标题可见\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"text\":\"登录\"}}]}"; // no-cjk-keep: zh assertion value fixture (business content)
     private static final String APP_ACTION_JSON =
-            "{\"version\":\"v2\",\"steps\":[{\"action\":\"app.launch\",\"target\":{\"pkg\":\"com.demo\"}},"
-                    + "{\"action\":\"app.tap\",\"target\":{\"resourceId\":\"com.demo:id/btn\"}}]}";
+            "{\"version\":\"v2\",\"steps\":["
+                    + "{\"action\":\"app.launch\",\"description\":\"启动演示应用\",\"target\":{\"pkg\":\"com.demo\"}}," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "{\"action\":\"app.tap\",\"description\":\"点击登录按钮进入首页\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"resourceId\":\"com.demo:id/btn\"}},"
+                    + "{\"action\":\"app.assertText\",\"description\":\"断言首页欢迎文案可见\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"target\":{\"text\":\"欢迎\"},\"value\":\"欢迎\"}]}"; // no-cjk-keep: zh assertion value fixture (business content)
     /** One http.request step, the shape a promoted sandbox case carries . */
     private static final String HTTP_ACTION_JSON =
-            "{\"version\":\"v2\",\"steps\":[{\"action\":\"http.request\",\"method\":\"GET\","
-                    + "\"url\":\"http://demo.local/api/orders\",\"expect\":{\"status\":200}}]}";
+            "{\"version\":\"v2\",\"steps\":[{\"action\":\"http.request\","
+                    + "\"description\":\"请求订单列表接口并核对 200\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                    + "\"method\":\"GET\",\"url\":\"http://demo.local/api/orders\",\"expect\":{\"status\":200}}]}";
 
     @Autowired
     private BatchService batchService;

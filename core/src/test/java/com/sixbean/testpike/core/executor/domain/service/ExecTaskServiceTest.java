@@ -131,6 +131,33 @@ class ExecTaskServiceTest {
         return execTaskService.create(new ExecTaskCreateInput(pid, caseId, "v2", ACTION_JSON, envId));
     }
 
+    /**
+     * A script that still carries authorised refinement markers must not enter
+     * the dispatch pool: the executor resolves only ENV/DATA/VAR/CRED, so the
+     * marker text would be written literally into the credential field. The
+     * refusal reads the same StepVariableContract detection as the save door
+     * (single judgement piece, no second exemption point).
+     */
+    @Test
+    void create_refinementMarkerInScript_isRefusedBeforeDispatch() {
+        long pid = createProject();
+        long envId = createTestEnv(pid);
+        long caseId = createApprovedCase(pid);
+        String refineJson = "{\"version\":\"v2\",\"steps\":[{\"action\":\"input\","
+                + "\"description\":\"login account\",\"target\":{\"css\":\"input[name='pwd']\"},"
+                + "\"value\":\"{{REFINE:test account password}}\"}]}";
+        assertTrue(com.sixbean.testpike.common.util.StepVariableContract.hasRefinement(refineJson),
+                "the test payload must carry the marker the single source detects");
+
+        com.sixbean.testpike.common.exception.ServiceException refusal = assertThrows(
+                com.sixbean.testpike.common.exception.ServiceException.class,
+                () -> execTaskService.create(
+                        new ExecTaskCreateInput(pid, caseId, "v2", refineJson, envId)));
+        assertEquals("exec.preflight.refinement_pending", refusal.getMessageKey());
+        assertTrue(refusal.getMessage().contains("{{REFINE:"),
+                "the refusal names the marker shape so the tester knows what to replace");
+    }
+
     private int caseStatus(long caseId) {
         Integer status = jdbcTemplate.queryForObject(
                 "SELECT status FROM tp_test_case WHERE id = ?", Integer.class, caseId);

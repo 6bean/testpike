@@ -31,9 +31,16 @@
  "fb4_touch_reconcile": {
   "armed": true,
   "touched": [
+   "docs/.ui-audit-struct.json",
    "docs/parallel_chain_state_ledger.json",
-   "tools/locale_clause_gate.py",
-   "tools/user_baseline_sweep_gate.py"
+   "src/main/java/com/sixbean/testpike/aiservice/gen/domain/component/StepVariableKeySets.java",
+   "src/main/java/com/sixbean/testpike/common/util/ScriptStyleContract.java",
+   "src/main/java/com/sixbean/testpike/common/util/StepVariableContract.java",
+   "src/main/java/com/sixbean/testpike/core/executor/domain/service/ExecTaskServiceImpl.java",
+   "src/test/java/com/sixbean/testpike/common/util/StepVariableContractTest.java",
+   "src/test/java/com/sixbean/testpike/core/executor/domain/service/ExecTaskServiceTest.java",
+   "src/utils/locales/en-US.ts",
+   "src/utils/locales/zh-CN.ts"
   ],
   "violations": [],
   "deferred": [],

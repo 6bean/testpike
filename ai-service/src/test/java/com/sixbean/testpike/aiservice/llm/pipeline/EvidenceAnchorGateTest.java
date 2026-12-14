@@ -55,6 +55,47 @@ class EvidenceAnchorGateTest {
     }
 
     @Test
+    void reminderQuotesTheSentenceCarryingTheOffendingFigure() {
+        // Revision rounds kept exhausting on this signature because the
+        // reminder named only a bare number fragment with no position —
+        // in a long script draft the model cannot tell which sentence to
+        // anchor. The fix surface is the wording only: the same input must
+        // still trigger exactly one reminder for the same fragment.
+        String answer = "打开设置页后等待响应。重试 5 次后仍未恢复，综上，服务持续不可用。"; // no-cjk-keep: figure-claim corpus the gate must flag
+        String nudge = EvidenceAnchorGate.finishNudgeOrNull(
+                answer, List.of("打开设置页后等待响应")); // no-cjk-keep: evidence row without the figure
+        assertNotNull(nudge, "an unbacked figure still needs one reminder");
+        assertTrue(nudge.contains("5 次"), "the reminder must keep quoting the fragment: " + nudge); // no-cjk-keep: fragment quoted from the Chinese fixture
+        assertTrue(nudge.contains("(in: \"重试 5 次后仍未恢复"), "the reminder must quote the offending sentence so the model can locate it: " + nudge); // no-cjk-keep: pins the Chinese location snippet quoted from the fixture above
+    }
+
+    @Test
+    void reminderBoundsLocationsSoTheVerdictTailSurvivesTheErrorColumn() {
+        // error_msg is VARCHAR(500) and other residual claims share the join,
+        // so quoted locations are bounded: at most two sentence quotes plus a
+        // plain remainder count (same family lesson as the repeated-guidance
+        // truncation fixed for the posture contract).
+        StringBuilder answer = new StringBuilder("综上："); // no-cjk-keep: summarizing-claim corpus
+        for (int i = 0; i < 8; i++) {
+            answer.append("本批结果共 ").append(11 + i).append(" 条；"); // no-cjk-keep: figure-claim corpus
+        }
+        String nudge = EvidenceAnchorGate.finishNudgeOrNull(answer.toString(), List.of());
+        assertNotNull(nudge);
+        int quotes = nudge.split("\\(in: ", -1).length - 1;
+        assertTrue(quotes <= 2, "at most two sentence quotes, got " + quotes + ": " + nudge);
+        assertTrue(nudge.contains("+6 more"), "remaining offenders must be counted, not dropped: " + nudge);
+        assertTrue(nudge.length() < 460, "the reminder must leave budget for the reject prefix: len=" + nudge.length());
+    }
+
+    @Test
+    void wholeAnswerReminderAlsoNamesTheAssertiveSentence() {
+        String nudge = EvidenceAnchorGate.finishNudgeOrNull(
+                "今天先对齐范围。结论：该缺陷已在全部环境修复。", List.of()); // no-cjk-keep: no-figure assertive corpus fixture
+        assertNotNull(nudge, "assertive wording without any anchor is still a no-anchor assertion");
+        assertTrue(nudge.contains("(in: \"结论：该缺陷已在全部环境修复"), "the figure-free branch must point at the assertive sentence too: " + nudge); // no-cjk-keep: pins the Chinese location snippet quoted from the fixture above
+    }
+
+    @Test
     void sourcedFiguresStillNeedNoAnchorReminder() {
         String answer = "统计结果：共 128 条用例，通过率 92.5%。"; // no-cjk-keep: statistics-claim corpus the gate must flag
         String nudge = EvidenceAnchorGate.finishNudgeOrNull(

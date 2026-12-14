@@ -70,6 +70,10 @@ public final class GenStructuredOutput {
  * schema-enforcing endpoint the model can only emit what the schema asks
  * for, so a field the validator always demands must be required HERE —
  * a validator named in the ring feedback alone cannot outvote the schema.
+ * The step-level {@code description} joins the required set for the same
+ * reason: the posture checker (ScriptStyleContract) unconditionally rejects
+ * every step without a Chinese description, so the shape contract must ask
+ * for it on the first pass instead of discovering the rejection per round.
  * env's inner shape stays permissive: the validator only requires its
  * presence, no second rule is welded into the schema (04 rule 2 keys ride
  * the prompt-side sample).
@@ -100,7 +104,7 @@ public final class GenStructuredOutput {
                         "target": {},
                         "description": {"type": "string"}
                       },
-                      "required": ["action"]
+                      "required": ["action", "description"]
                     }
                     """);
 

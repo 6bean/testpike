@@ -64,11 +64,11 @@ public final class GenTestFixtures {
     /** Deterministic stage-2 answer: action JSON v2 on the whitelisted actions. */
     public static String stage2Json() {
         return "{\"version\":\"v2\",\"caseId\":\"TC-REG-001\",\"endType\":\"web\","
-                + "\"setup\":[{\"action\":\"goto\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}],"
-                + "\"steps\":[{\"action\":\"input\",\"target\":{\"css\":\"#username\",\"chain\":[\"css\"]},"
+                + "\"setup\":[{\"action\":\"goto\",\"description\":\"打开目标页面\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+                + "\"steps\":[{\"action\":\"input\",\"description\":\"填写表单内容\",\"target\":{\"css\":\"#username\",\"chain\":[\"css\"]}," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
                 + "\"value\":\"{{DATA:testUser}}\"},"
-                + "{\"action\":\"click\",\"target\":{\"css\":\"#login-btn\",\"chain\":[\"css\"]}},"
-                + "{\"action\":\"expect\",\"target\":{\"text\":\"登录成功跳转首页\"}}],"
+                + "{\"action\":\"click\",\"description\":\"点击页面按钮\",\"target\":{\"css\":\"#login-btn\",\"chain\":[\"css\"]}}," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+                + "{\"action\":\"expect\",\"description\":\"断言预期结果\",\"target\":{\"text\":\"登录成功跳转首页\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
                 + "\"env\":{\"ENV\":\"dev\"}}";
     }
 

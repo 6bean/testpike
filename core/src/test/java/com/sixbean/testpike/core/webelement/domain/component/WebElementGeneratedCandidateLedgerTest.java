@@ -152,20 +152,14 @@ class WebElementGeneratedCandidateLedgerTest {
         long projectId = createProject();
         long caseId = CaseFixtureRig.create(caseService, 1L, projectId, "生成链候选入册用例");
         scriptService.save(new ScriptSaveInput(caseId, "v2",
-                actionJson("""
-                        {"action":"goto","target":{"url":"%s"}},
-                        {"action":"click","target":{"css":"#ai-door"}}
-                        """.formatted(PAGE_A)), 1));
+                actionJson(doorScript(PAGE_A, "#ai-door")), 1));
         assertEquals(1, webElementService.listByProject(projectId, pageKey(PAGE_A)).size(),
                 "AI-generated save lands the invented anchor");
 
         // the prompt declaration covers the AI stage-2 door only: an undeclared
         // codegen save of the same shape must leave the ledger untouched
         scriptService.save(new ScriptSaveInput(caseId, "v2",
-                actionJson("""
-                        {"action":"goto","target":{"url":"%s"}},
-                        {"action":"click","target":{"css":"#codegen-door"}}
-                        """.formatted(PAGE_A)), 2));
+                actionJson(doorScript(PAGE_A, "#codegen-door")), 2));
         List<WebElementView> rows = webElementService.listByProject(projectId, pageKey(PAGE_A));
         assertEquals(1, rows.size(), "non-AI doors never touch the ledger");
         assertTrue(rows.get(0).anchors().stream()
@@ -183,5 +177,13 @@ class WebElementGeneratedCandidateLedgerTest {
 
     private static String actionJson(String steps) {
         return "{\"version\":\"v2\",\"steps\":[" + steps + "]}";
+    }
+
+    /** Same shape on both doors: a compliant script the style gate accepts. */
+    private static String doorScript(String pageUrl, String cssSelector) {
+        return "{\"action\":\"goto\",\"description\":\"打开目标页面\",\"target\":{\"url\":\"" + pageUrl + "\"}}," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                + "{\"action\":\"click\",\"description\":\"点击页面上的受测按钮\"," // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
+                + "\"target\":{\"css\":\"" + cssSelector + "\",\"chain\":[\"css\",\"text\"]}},"
+                + "{\"action\":\"expect\",\"description\":\"断言页面已完成跳转\",\"value\":\"已跳转\"}"; // no-cjk-keep: zh step description fixture for ScriptStyleContract (business content)
     }
 }

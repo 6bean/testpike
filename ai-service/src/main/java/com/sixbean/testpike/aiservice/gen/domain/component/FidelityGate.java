@@ -258,7 +258,17 @@ public class FidelityGate {
         List<String> disputes = new ArrayList<>();
         int checked = 0;
         int matched = 0;
+        // One guidance line per distinct claim set, naming the offending
+        // step numbers: the unmerged per-step shape repeated the full
+        // remediation sentence per step, so the revision prompt (and the
+        // error-column limit) lost the actionable tail and the model
+        // could not tell WHICH step to mark (judgement face —
+        // claims, checked/matched, reject condition — untouched).
+        List<String> claimSets = new ArrayList<>();
+        List<String> stepLists = new ArrayList<>();
+        int stepNo = 0;
         for (String step : stepChunks(draftText)) {
+            stepNo++;
             List<String> claims = evidencelessClaimsIn(step);
             if (claims.isEmpty()) {
                 continue;
@@ -266,12 +276,22 @@ public class FidelityGate {
             checked += claims.size();
             if (step.contains(HONEST_MARK)) {
                 matched += claims.size();
-            } else {
-                disputes.add("无据步骤含定位/URL/期望值未标「" + HONEST_MARK + "」："
-                        + String.join("、", claims)
-                        + "（探查候选、契约与元素台账均未命中；请为步骤补标「" + HONEST_MARK
-                        + "」或改用有据的值）");
+                continue;
             }
+            String claimSet = String.join("、", claims); // no-cjk-keep: LLM revision feedback corpus (business content)
+            int at = claimSets.indexOf(claimSet);
+            if (at < 0) {
+                claimSets.add(claimSet);
+                stepLists.add(String.valueOf(stepNo));
+            } else {
+                stepLists.set(at, stepLists.get(at) + "/" + stepNo);
+            }
+        }
+        for (int i = 0; i < claimSets.size(); i++) {
+            disputes.add("第 " + stepLists.get(i) + " 步无据步骤含定位/URL/期望值未标「" // no-cjk-keep: LLM revision feedback corpus (business content)
+                    + HONEST_MARK + "」：" + claimSets.get(i) // no-cjk-keep: LLM revision feedback corpus (business content)
+                    + "（探查候选、契约与元素台账均未命中）；修法：在这些步骤的 description 末尾补标「" // no-cjk-keep: LLM revision feedback corpus (business content)
+                    + HONEST_MARK + "」，或改用有据的值"); // no-cjk-keep: LLM revision feedback corpus (business content)
         }
         if (checked == 0) {
             return new FidelityVerdict(true, List.of(), 0, 0, 1.0);

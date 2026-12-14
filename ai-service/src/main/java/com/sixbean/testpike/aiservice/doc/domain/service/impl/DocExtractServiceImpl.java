@@ -2847,7 +2847,9 @@ public class DocExtractServiceImpl implements DocExtractService {
     String extractDirectivesHead() {
         return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
                 TEMPLATE_NAME, TEMPLATE_DOMAIN, buildSystemPrompt(),
-                "requirement-extraction template read unavailable, using the built-in contract this run");
+                // Log-face label only: the degraded head is the conservative
+                // contract, so this stays a machine-readable template name.
+                TEMPLATE_NAME);
     }
 
     /**

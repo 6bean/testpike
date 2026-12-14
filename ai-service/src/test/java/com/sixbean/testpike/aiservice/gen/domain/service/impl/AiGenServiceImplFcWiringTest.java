@@ -107,9 +107,9 @@ class AiGenServiceImplFcWiringTest {
     }
 
     private static final String STAGE2_JSON = "{\"version\":\"v2\",\"caseId\":\"TC-FC-001\",\"endType\":\"web\","
-            + "\"setup\":[{\"action\":\"goto\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}],"
-            + "\"steps\":[{\"action\":\"click\",\"target\":{\"css\":\"#login-btn\",\"chain\":[\"css\"]}},"
-            + "{\"action\":\"expect\",\"target\":{\"text\":\"登录成功跳转首页\"}}],"
+            + "\"setup\":[{\"action\":\"goto\",\"description\":\"打开目标页面\",\"target\":{\"url\":\"{{ENV:URL}}/login\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+            + "\"steps\":[{\"action\":\"click\",\"description\":\"点击页面按钮\",\"target\":{\"css\":\"#login-btn\",\"chain\":[\"css\"]}}," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
+            + "{\"action\":\"expect\",\"description\":\"断言预期结果\",\"target\":{\"text\":\"登录成功跳转首页\"}}]," // no-cjk-keep: zh step description required by ScriptStyleContract (business fixture content)
             + "\"env\":{\"ENV\":\"dev\",\"PACK\":\"p\",\"DATA\":\"d\"}}";
 
     private void stubGenBase() {

@@ -51,6 +51,29 @@ class FidelityGateTest {
     }
 
     @Test
+    void unmarkedStepGuidanceNamesStepsAndMergesIdenticalClaims() {
+        // Revision-round guidance must be actionable: the dispute names the
+        // offending step numbers and merges identical claim sets into one
+        // remediation line, so the model sees which step's description tail
+        // carries the honest mark (judgement face untouched: same claims,
+        // same checked/matched counts, still a reject).
+        String draft = "{\"steps\":["
+                + "{\"description\":\"点击提交\",\"target\":{\"text\":\"登录\"}}," // no-cjk-keep: LLM revision feedback corpus (business content)
+                + "{\"description\":\"再次点击\",\"target\":{\"text\":\"登录\"}}," // no-cjk-keep: LLM revision feedback corpus (business content)
+                + "{\"description\":\"输入用户名\",\"target\":{\"text\":\"账号\"}}]}"; // no-cjk-keep: LLM revision feedback corpus (business content)
+
+        FidelityVerdict verdict = gate.controlRefs(draft, "", true);
+
+        assertFalse(verdict.passed());
+        assertEquals(3, verdict.checkedClaims());
+        assertEquals(2, verdict.disputes().size(), String.join("；", verdict.disputes())); // no-cjk-keep: LLM revision feedback corpus (business content)
+        String merged = verdict.disputes().get(0);
+        assertTrue(merged.contains("第 1/2 步"), merged); // no-cjk-keep: LLM revision feedback corpus (business content)
+        assertTrue(merged.contains("description 末尾补标「需人工精化」"), merged); // no-cjk-keep: LLM revision feedback corpus (business content)
+        assertEquals(1, merged.split("补标「需人工精化」", -1).length - 1, merged); // no-cjk-keep: LLM revision feedback corpus (business content)
+    }
+
+    @Test
     void unevidencedClaimsMarkedForManualRefinementPass() {
         String draft = "{\"steps\":[{\"description\":\"打开购物车页（需人工精化）\","
                 + "\"url\":\"https://shop.example.com/cart\"},"

@@ -118,12 +118,8 @@ class WebElementGenerationReferenceRatioTest {
     void fullyQuotedArtifactLandsAtFullReferenceShare() throws Exception {
         String saved = runAndCaptureSavedScript("""
                 {"version":"v2","caseId":"TC-REG-991","endType":"web",
-                 "setup":[{"action":"goto","target":{"url":"{{ENV:URL}}/login"}}],
-                 "steps":[
-                   {"action":"input","target":"{{ELEM:用户名输入框}}","value":"u"},
-                   {"action":"click","target":"{{ELEM:登录按钮}}"},
-                   {"action":"expect","target":{"text":"首页"}}
-                 ],
+                 "setup":[{"action":"goto","description":"\u6253\u5F00\u76EE\u6807\u9875\u9762","target":{"url":"{{ENV:URL}}/login"}}],                 "steps":[
+                   {"action":"input","description":"\u586B\u5199\u8868\u5355\u5185\u5BB9","target":"{{ELEM:\u7528\u6237\u540D\u8F93\u5165\u6846}}","value":"u"},                   {"action":"click","description":"\u70B9\u51FB\u9875\u9762\u6309\u94AE","target":"{{ELEM:\u767B\u5F55\u6309\u94AE}}"},                   {"action":"expect","description":"\u65AD\u8A00\u9884\u671F\u7ED3\u679C","target":{"text":"\u9996\u9875"}}                 ],
                  "env":{"ENV":"dev","PACK":"generic","DATA":"default"}}""");
 
         int[] forms = countLocatorForms(saved);
@@ -140,11 +136,8 @@ class WebElementGenerationReferenceRatioTest {
     void mixedInventionReportsTrueReferenceShare() throws Exception {
         String saved = runAndCaptureSavedScript("""
                 {"version":"v2","caseId":"TC-REG-991","endType":"web",
-                 "setup":[{"action":"goto","target":{"url":"{{ENV:URL}}/login"}}],
-                 "steps":[
-                   {"action":"click","target":"{{ELEM:登录按钮}}"},
-                   {"action":"click","target":{"css":"#ad-close","chain":["css"]}}
-                 ],
+                 "setup":[{"action":"goto","description":"\u6253\u5F00\u76EE\u6807\u9875\u9762","target":{"url":"{{ENV:URL}}/login"}}],                 "steps":[
+                   {"action":"click","description":"\u70B9\u51FB\u9875\u9762\u6309\u94AE","target":"{{ELEM:\u767B\u5F55\u6309\u94AE}}"},                   {"action":"click","description":"\u70B9\u51FB\u9875\u9762\u6309\u94AE","target":{"css":"#ad-close","chain":["css"]}},                   {"action":"expect","description":"\u65AD\u8A00\u9884\u671F\u7ED3\u679C","target":{"text":"\u9996\u9875"}}                 ],
                  "env":{"ENV":"dev","PACK":"generic","DATA":"default"}}""");
 
         int[] forms = countLocatorForms(saved);

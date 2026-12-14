@@ -286,6 +286,50 @@ class ControlReferenceWiringTest {
                 "wording cited from the requirement original must not burn a revision");
     }
 
+    // ---- segment: free-text citation basis. A single-point submit with no
+    // ---- requirement anchor has no original block at all (the probe list
+    // ---- cannot carry post-login wording by construction), so the typed
+    // ---- requirement text IS the source original: wording quoted from it
+    // ---- rides the same citation channel (basis extension only, the
+    // ---- existence rule and the dispute shape stay untouched).
+
+    /** Free-text task message: no requirement id, the phrase quoted in the body. */
+    private static AiGenMessage freeTextMessage() {
+        return new AiGenMessage(TASK_ID, PROJECT_ID, OPERATOR_ID, 1,
+                "演示门户登录页，输入账号密码登录成功后显示" + QUOTED_PHRASE, null, null); // no-cjk-keep: zh requirement wording fixture
+    }
+
+    @Test
+    void freeTextInputQuotedControlConvergesWithoutRevisionRound() {
+        List<String> scriptPrompts = new ArrayList<>();
+        stubStage1(baseRows(), scriptPrompts, SCRIPT_QUOTE_ONLY_CONTROL);
+        when(inspectBridge.inspectSegment(PROJECT_ID, TASK_ID)).thenReturn(CANDIDATE_SEGMENT);
+        AiGenServiceImpl service = GenWiringHarness.assemble(coreGateway, llmChain, llmRouter,
+                new FidelityGate(), null, inspectBridge);
+
+        service.generate(freeTextMessage());
+
+        assertEquals(1, scriptPrompts.size(),
+                "wording cited from the typed requirement must not burn a revision");
+    }
+
+    @Test
+    void freeTextInputGhostControlOutsideRequirementStillRevises() {
+        List<String> scriptPrompts = new ArrayList<>();
+        stubStage1(baseRows(), scriptPrompts, SCRIPT_GHOST_CONTROL, SCRIPT_BACKED);
+        when(inspectBridge.inspectSegment(PROJECT_ID, TASK_ID)).thenReturn(CANDIDATE_SEGMENT);
+        AiGenServiceImpl service = GenWiringHarness.assemble(coreGateway, llmChain, llmRouter,
+                new FidelityGate(), null, inspectBridge);
+
+        service.generate(freeTextMessage());
+
+        assertEquals(2, scriptPrompts.size(),
+                "the typed-text basis must not whitelist a name no evidence face carries");
+        assertTrue(scriptPrompts.get(1).contains(CONTROL_MARK)
+                        && scriptPrompts.get(1).contains("立即登录"), // no-cjk-keep: zh ghost control name asserted from the fixture
+                "revision still names the ghost control: " + scriptPrompts.get(1));
+    }
+
     @Test
     void ghostControlOutsideCandidatesAndOriginalQuoteStillRevises() {
         List<String> scriptPrompts = new ArrayList<>();
