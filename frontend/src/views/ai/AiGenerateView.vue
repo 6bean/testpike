@@ -1320,7 +1320,7 @@ const { events: batchTailEvents, live: batchTailLive, expired: batchTailExpired,
 /** Newest degrade frame from any sub-task ledger (null when none this round). */
 const embeddingDegradeNotice = computed<string | null>(() => {
   const hit = [...batchTailEvents.value].reverse()
-    .find(e => e.level === 'warn' && String(e.summary ?? '').includes('语义覆盖核对不可用')) // no-cjk-keep: matches the ledger degrade notice wording
+    .find(e => e.level === 'warn' && String(e.detail ?? '').includes('embedding-coverage-degrade'))
   return hit ? String(hit.summary) : null
 })
 

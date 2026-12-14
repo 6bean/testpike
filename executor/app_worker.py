@@ -15,6 +15,7 @@ from driver.mobile import viewport_scaling
 from driver.mobile.adb_verb_runner import NET_TIMELINE_FILENAME
 from driver.mobile.popup_selfheal import find_selfheal_plan
 from driver.mobile.android_event_stream import start_input_stream
+from driver.mobile.co_frame import register_run_session, release_run_session
 from driver.mobile.contracts import (
     capability_violations,
     step_references_credential,
@@ -478,6 +479,10 @@ def _drive(adapter, steps: list, ctx: dict, envelope: dict) -> RunOutcome:
     art_dir = os.path.join(tempfile.gettempdir(), "testpike-appauto",
                            str(ctx.get("taskId") or ctx.get("runId") or "run"))
     pkg = resolve_target_pkg(envelope)
+    # Cooperative capture: bind this run's existing frame sources so a bypass
+    # collaborator can request the current frame on demand (released in the
+    # finally path; no-op for runs without a watch hook or a monitor sink).
+    register_run_session(adapter, ctx, art_dir)
     session = None
     if ctx.get("taskId") is not None:
         if _is_ios_envelope(envelope):
@@ -578,6 +583,7 @@ def _drive(adapter, steps: list, ctx: dict, envelope: dict) -> RunOutcome:
     finally:
         if session is not None:
             session.stop()
+        release_run_session(ctx)
  # W5 phase-two P4c: the in-window rollup is computed right after the stop
         # (last-second rows included) and trails on the outcome — the batch
         # report surface consumes these aggregate numbers, never the raw rows.
