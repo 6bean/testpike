@@ -187,7 +187,9 @@ async function fetchEventWindow(
     url: path,
     method: 'get',
     params: {
-      cursor,
+      // a non-finite cursor must never reach the wire empty: the server would
+      // default it to 0 and replay the whole window on every poll
+      cursor: Number.isFinite(cursor) ? cursor : 0,
       ...(limit === undefined ? {} : { limit }),
       ...(extra ?? {}),
     },
@@ -289,6 +291,7 @@ function openEventTail(
   let closed = false
   let pollTimer: ReturnType<typeof setTimeout> | null = null
   let degradedPolls = 0
+  let streamSealed = false
 
   const emit = (rows: ExtractionEvent[]): void => {
     const fresh = rows.filter(row => row.cursor > lastCursor)
@@ -307,9 +310,11 @@ function openEventTail(
   }
 
   async function pollOnce(): Promise<void> {
+    let drained = 0
     try {
       const rows = await fetchWindow(lastCursor)
       emit(rows)
+      drained = rows.length
       degradedPolls = 0
     } catch {
       // The task-state poll in the host dialog keeps its own cadence; a
@@ -318,6 +323,16 @@ function openEventTail(
       degradedPolls += 1
     }
     if (closed) return
+    if (streamSealed) {
+      // The server sealed the stream because the run settled. Keep draining
+      // only while the window still returns rows: once it comes back empty the
+      // tail has everything and must stop asking — a settled run that kept a
+      // 2-second poll alive forever was a wall of identical requests.
+      if (drained > 0) {
+        schedulePoll(TAIL_POLL_INTERVAL_MS)
+      }
+      return
+    }
     if (degradedPolls > 0 && degradedPolls % TAIL_SSE_RETRY_EVERY_POLLS === 0) {
       void runStream()
       return
@@ -388,7 +403,12 @@ function openEventTail(
         } catch {
           break
         }
-        if (chunk.done) break
+        if (chunk.done) {
+          // server closed the stream on its own = the run settled (the bridge
+          // seals on terminal status); a thrown read is a broken wire instead
+          streamSealed = true
+          break
+        }
         for (const frame of decoder.push(text.decode(chunk.value, { stream: true }))) {
           if (frame.id === null) {
             // No replay anchor on the frame: fabricating a cursor here would
@@ -420,9 +440,10 @@ function openEventTail(
     } finally {
       controller.signal.removeEventListener('abort', cancelReader)
     }
-    // The stream sealed (document settled or wire broke): keep the poll road
-    // alive so a reconnect gap never shows a frozen drawer.
-    if (!closed) schedulePoll(TAIL_POLL_INTERVAL_MS)
+    // Sealed by the server = the run settled: one drain pass then stop (see
+    // pollOnce). A broken wire keeps the poll road alive so a reconnect gap
+    // never shows a frozen drawer.
+    if (!closed) schedulePoll(streamSealed ? 0 : TAIL_POLL_INTERVAL_MS)
   }
 
   void runStream()

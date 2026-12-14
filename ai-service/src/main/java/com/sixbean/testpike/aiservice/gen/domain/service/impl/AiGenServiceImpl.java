@@ -228,6 +228,19 @@ public class AiGenServiceImpl implements AiGenService {
      */
     static final String PROCESS_JOB_KIND = "steps-gen";
 
+    /** Latest phase of each live task (read by the consumer heartbeat). */
+    private static final java.util.Map<Long, String> ACTIVE_PHASE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** @return the phase label of a live task, or null when it reported none yet */
+    public static String activePhase(long taskId) {
+        return ACTIVE_PHASE.get(taskId);
+    }
+
+    /** Drop the phase slot once the run settled (consumer finally). */
+    public static void clearPhase(long taskId) {
+        ACTIVE_PHASE.remove(taskId);
+    }
+
  
     public AiGenServiceImpl(LlmFallbackChain llmFallbackChain, ProjectLlmRouter projectLlmRouter,
                             CoreGateway coreGateway,
@@ -798,6 +811,10 @@ public class AiGenServiceImpl implements AiGenService {
         coreGateway.markModel(taskId, endpoint.modelName());
         log.info("AI generation task started taskId={} projectId={} taskType={} model={}",
                 taskId, projectId, message.taskType(), endpoint.modelName());
+        // First frame on the task ledger: without it the process drawer sits on
+        // its waiting line for the whole first model round (the round is the
+        // slowest part of a run, so the silence was the rule, not the exception).
+        recordProcessEvent(taskId, "step", "任务已受理：开始生成（模型 " + endpoint.modelName() + "）");  // no-cjk-keep: process-event ledger line (zh locale track)
 
         if (message.taskType() == 2) {
             generateScriptOnly(message, endpoint,
@@ -1618,10 +1635,15 @@ public class AiGenServiceImpl implements AiGenService {
                     : com.sixbean.testpike.aiservice.llm.domain.component
                             .LlmOutputCapabilityLedger.FORM_TOOLS_SCHEMA;
         }
+        long stage1StartedAt = System.currentTimeMillis();
+        recordProcessEvent(message.taskId(), "step", "阶段 1：正在请求模型 " + primary.modelName() + " …");  // no-cjk-keep: process-event ledger line (zh locale track)
         try {
-            return (schemaOnlyForm
+            String stage1Content = (schemaOnlyForm
                     ? stage1ChatDirect(shaped, message, primary, notice, markedModel)
                     : stage1Chat(shaped, message, primary, notice, markedModel, bag)).content();
+            recordProcessEvent(message.taskId(), "step", "阶段 1 完成（用时 "  // no-cjk-keep: process-event ledger line (zh locale track)
+                    + (System.currentTimeMillis() - stage1StartedAt) / 1000 + " 秒）");  // no-cjk-keep: process-event ledger line (zh locale track)
+            return stage1Content;
         } catch (ServiceException refused) {
             if (shaped.responseFormat() == null) {
                 throw refused;
@@ -2589,6 +2611,8 @@ public class AiGenServiceImpl implements AiGenService {
                     .LlmOutputCapabilityLedger.FORM_SCHEMA_ONLY;
         }
         LlmChatHandle handle;
+        long stage2StartedAt = System.currentTimeMillis();
+        recordProcessEvent(message.taskId(), "step", "阶段 2：正在请求模型 " + primary.modelName() + " …");  // no-cjk-keep: process-event ledger line (zh locale track)
         try {
             // S3: every stage2 ring pass (proposal + revisions + the
             // degraded resend) rides the shared budget fitting send seam.
@@ -2607,6 +2631,8 @@ public class AiGenServiceImpl implements AiGenService {
                             shaped.withoutResponseFormat(), message.projectId(), notice, null);
         }
         backfillModelOnFallback(message.taskId(), primary, handle.activeEndpoint(), markedModel);
+        recordProcessEvent(message.taskId(), "step", "阶段 2 完成（用时 "  // no-cjk-keep: process-event ledger line (zh locale track)
+                + (System.currentTimeMillis() - stage2StartedAt) / 1000 + " 秒）");  // no-cjk-keep: process-event ledger line (zh locale track)
         // Closing-window diagnostic: both stalled tasks proved the
         // provider response landed (call-log row + recorder line) yet the stage-2
         // ring never logged its tail, with no exception anywhere on the stack.
@@ -3552,6 +3578,7 @@ public class AiGenServiceImpl implements AiGenService {
  * generation run and no extra try/catch layer is added here (R40).
  */
     private void recordProcessEvent(long taskId, String level, String summary) {
+        rememberPhase(taskId, summary);
         if (processEvents == null) {
             return;
         }
@@ -3582,5 +3609,17 @@ public class AiGenServiceImpl implements AiGenService {
             return "";
         }
         return s.length() <= max ? s : s.substring(0, max) + "…";
+    }
+
+    /** Tracks the stage label from milestone summaries for the heartbeat. */
+    private static void rememberPhase(long taskId, String summary) {
+        if (summary == null) {
+            return;
+        }
+        if (summary.startsWith("阶段 1")) { // no-cjk-keep: phase label matched against ledger wording
+            ACTIVE_PHASE.put(taskId, "阶段 1"); // no-cjk-keep: phase label on the ledger (zh locale track)
+        } else if (summary.startsWith("阶段 2")) { // no-cjk-keep: phase label matched against ledger wording
+            ACTIVE_PHASE.put(taskId, "阶段 2"); // no-cjk-keep: phase label on the ledger (zh locale track)
+        }
     }
 }

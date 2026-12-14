@@ -352,6 +352,53 @@ def vector_width(db: str, relation: str, column: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def _vector_align_channel():
+    """Import the repository's single-source alignment channel.
+
+    The ALTER/HNSW-branch logic lives exactly once, in scripts/chain_slot.py
+    (slot init and check-slot consume it there); the installer only adapts
+    its psql channel to the seam that function exposes — no second copy of
+    the DDL here (reuse-first rule)."""
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import chain_slot
+    return chain_slot
+
+
+def _align_psql(db: str, sql: str) -> subprocess.CompletedProcess:
+    """CompletedProcess view of one psql call: the channel judges the return
+    code itself, so a failing statement must not raise at this seam."""
+    return subprocess.run(_psql_cmd(db, ["-tAc", sql]),
+                          capture_output=True, text=True)
+
+
+def converge_vector_dimension(db: str) -> dict:
+    """Converge the knowledge vector column to this installation's declared
+    embedding dimension (LLM_EMBEDDING_DIMENSION, same factory default as
+    ai-service) and re-read the live width as proof.
+
+    Called unconditionally on every migrate pass: drift is judged from the
+    on-disk atttypmod, never from a git event. Success states are 'none'
+    (already aligned, zero DDL — safe to repeat) and 'altered' (empty table
+    switched in place, HNSW index dropped above the pgvector ceiling or
+    rebuilt within it). 'rebuild-required' and 'table-missing' are returned
+    untouched for the caller to refuse by name: a table holding vectors is a
+    rebuild-ledger operation and this path never deletes derived content."""
+    channel = _vector_align_channel()
+    desired = channel.installed_embedding_dimension()
+    result = channel.align_vector_dimension(db, desired, sql=_align_psql)
+    if result.get("action") in ("none", "altered"):
+        live = vector_width(db, f"{channel.VECTOR_SCHEMA}.{channel.VECTOR_TABLE}",
+                            "embedding")
+        if live != desired:
+            raise RuntimeError(
+                f"vector column re-read on '{db}' shows {live} dimensions, "
+                f"expected {desired}: the alignment did not land; re-run the "
+                "same command and check the postgres container is reachable")
+    return result
+
+
 def unbuildable_reason(db: str, decl: dict, cache: dict) -> str | None:
     """Why a declared index cannot exist on this database, or None (real drift).
 

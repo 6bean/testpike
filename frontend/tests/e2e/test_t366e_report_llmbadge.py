@@ -36,10 +36,11 @@ from conftest import (
     executor_runner_control,
     probe_executor_runner_unit,
 )
+from conftest import API_PLANE_URL
 
 pytestmark = pytest.mark.timeout(480)
 
-EXECUTOR_API = "http://localhost:8082"
+EXECUTOR_API = API_PLANE_URL
 
 
 def sql(q):

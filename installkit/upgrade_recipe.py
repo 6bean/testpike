@@ -439,6 +439,30 @@ def cmd_migrate(args):
           "constraints expected by the migration set present on %s"
           % (report["checked"], report["checked_columns"],
              report["checked_indexes"], report["checked_constraints"], db))
+    # Convergence on the live object, unconditional every round (same rule as
+    # the ledger pass above): the knowledge vector column must carry this
+    # installation's declared embedding dimension before services boot — an
+    # empty drift is switched in place through the single-source align channel
+    # (no second ALTER logic here); a table holding vectors refuses by row
+    # count instead of deleting derived content, because booting ai-service
+    # onto a mismatched column crashes its startup assertion later.
+    try:
+        align = migrate_apply.converge_vector_dimension(db)
+    except RuntimeError as exc:
+        print("vector alignment failed: %s — fix what is named, then re-run "
+              "the same command to resume" % exc, file=sys.stderr)
+        return 1
+    if align.get("action") == "none":
+        print("vector column already aligned at %d dimensions (zero action)"
+              % align.get("to", 0))
+    elif align.get("action") == "altered":
+        print("vector column converged: %d -> %d dimensions (hnsw %s)"
+              % (align.get("from"), align.get("to"), align.get("hnsw", "-")))
+    else:
+        print("vector alignment refused: %s — fix what is named, then re-run "
+              "the same command to resume" % align.get("detail", align),
+              file=sys.stderr)
+        return 1
     return 0
 
 

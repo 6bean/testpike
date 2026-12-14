@@ -26,13 +26,32 @@ public class AiGenConsumer {
     private final AiGenIdempotentRunner idempotentRunner;
     private final MqIdempotentConsumeSupport consumeSupport;
     private final CoreGateway coreGateway;
+    private final com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore processEvents;
+
+    /** Heartbeat cadence (ms): a live run always has a fresh frame on its tail. */
+    private static final long HEARTBEAT_MS = Long.getLong("ai.gen.heartbeat-ms", 20000L);
+    private static final java.util.concurrent.ScheduledExecutorService HEARTBEAT_POOL =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "gen-tail-heartbeat");
+                t.setDaemon(true);
+                return t;
+            });
 
     public AiGenConsumer(AiGenIdempotentRunner idempotentRunner,
                          MqIdempotentConsumeSupport consumeSupport,
                          CoreGateway coreGateway) {
+        this(idempotentRunner, consumeSupport, coreGateway, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AiGenConsumer(AiGenIdempotentRunner idempotentRunner,
+                         MqIdempotentConsumeSupport consumeSupport,
+                         CoreGateway coreGateway,
+                         com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore processEvents) {
         this.idempotentRunner = idempotentRunner;
         this.consumeSupport = consumeSupport;
         this.coreGateway = coreGateway;
+        this.processEvents = processEvents;
     }
 
     @RabbitListener(queues = {AiGenQueueConfig.QUEUE_NAME, AiGenQueueConfig.WINDOW_QUEUE_NAME})
@@ -42,10 +61,31 @@ public class AiGenConsumer {
         // classify/chat/explore consumers, R40): titles, steps and the
         // outcome prose generated downstream follow the originating
         // request track, and the pooled thread never leaks it onward.
+        long startedAt = System.currentTimeMillis();
+        java.util.concurrent.ScheduledFuture<?> heartbeat = processEvents == null ? null
+                : HEARTBEAT_POOL.scheduleAtFixedRate(() -> {
+                    try {
+                        long elapsed = (System.currentTimeMillis() - startedAt) / 1000;
+                        String phase = com.sixbean.testpike.aiservice.gen.domain.service.impl.AiGenServiceImpl
+                                .activePhase(message.taskId());
+                        processEvents.record("steps-gen", String.valueOf(message.taskId()),
+                                String.valueOf(message.taskId()), "step",
+                                "仍在生成：" + (phase == null ? "模型处理中" : phase) // no-cjk-keep: process-event ledger line (zh locale track)
+                                        + "（已用时 " + elapsed + " 秒）", null); // no-cjk-keep: process-event ledger line (zh locale track)
+                    } catch (RuntimeException ignored) {
+                        // a heartbeat must never disturb the run
+                    }
+                }, HEARTBEAT_MS, HEARTBEAT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
         try (com.sixbean.testpike.common.config.LocaleThreadScope ignored =
                      com.sixbean.testpike.common.config.LocaleThreadScope
                              .bind(message.locale())) {
             consume(message);
+        } finally {
+            if (heartbeat != null) {
+                heartbeat.cancel(false);
+            }
+            com.sixbean.testpike.aiservice.gen.domain.service.impl.AiGenServiceImpl
+                    .clearPhase(message.taskId());
         }
     }
 

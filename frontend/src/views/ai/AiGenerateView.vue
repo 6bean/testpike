@@ -751,6 +751,19 @@
                     </el-button>
                   </div>
                 </div>
+                <!-- Degrade banner: the semantic coverage check fell back to fragment
+                     matching this round; the ledger carry the provider error and the fix
+                     path, so the face names it instead of reporting a clean run. -->
+                <el-alert
+                  v-if="embeddingDegradeNotice"
+                  class="batch-degrade-banner"
+                  type="warning"
+                  :closable="false"
+                  show-icon
+                  :title="t('aiGenerate.embeddingDegradeTitle')"
+                  :description="embeddingDegradeNotice"
+                  data-test="ai-gen-embedding-degrade-banner"
+                />
                 <!-- P4: one aggregated tail of every sub-task's ledger on
  the shared drawer (same component as extraction / steps). -->
                 <TaskTailDrawer
@@ -1304,6 +1317,12 @@ watch(batchIdRef, () => {
 })
 // Aggregated live tail of the batch's sub-task ledgers .
 const { events: batchTailEvents, live: batchTailLive, expired: batchTailExpired, assessExpiry: assessBatchTailExpiry } = useGenBatchEventTail(batch)
+/** Newest degrade frame from any sub-task ledger (null when none this round). */
+const embeddingDegradeNotice = computed<string | null>(() => {
+  const hit = [...batchTailEvents.value].reverse()
+    .find(e => e.level === 'warn' && String(e.summary ?? '').includes('语义覆盖核对不可用')) // no-cjk-keep: matches the ledger degrade notice wording
+  return hit ? String(hit.summary) : null
+})
 
 // ---------- parked question cards (batch face) ----------
 // One card per parked sub-task, folded from that task's own rows only (the

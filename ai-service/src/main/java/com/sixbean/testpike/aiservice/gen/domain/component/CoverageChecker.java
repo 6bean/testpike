@@ -50,9 +50,20 @@ public class CoverageChecker {
         this(null, null);
     }
 
+    /** Optional process-event sink: the degradation lands on the task tail so
+     *  the operator sees "semantic check unavailable, fragment match used" in
+     *  the same stream as every other milestone. */
+    private final com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore processEvents;
+
     public CoverageChecker(CoreGateway coreGateway, SemanticMatcher semanticMatcher) {
+        this(coreGateway, semanticMatcher, null);
+    }
+
+    public CoverageChecker(CoreGateway coreGateway, SemanticMatcher semanticMatcher,
+                           com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore processEvents) {
         this.coreGateway = coreGateway;
         this.semanticMatcher = semanticMatcher;
+        this.processEvents = processEvents;
     }
 
     /**
@@ -78,6 +89,7 @@ public class CoverageChecker {
                 log.warn("semantic coverage reconciliation unavailable, falling back to the "
                         + "fragment-match verdict taskId={} projectId={} cause={}",
                         taskId, projectId, unavailable.getMessage());
+                recordDegrade(taskId, unavailable.getMessage());
             }
         }
         return fragmentVerdict(criteria, caseText);
@@ -156,5 +168,26 @@ public class CoverageChecker {
     
     private String normalize(String text) {
         return text == null ? "" : text.replaceAll("\\s+", "");
+    }
+
+    /**
+     * Three-element degradation notice on the task ledger: what happened (the
+     * embedding-backed semantic check is unavailable), why (the provider error
+     * verbatim), and where the operator fixes it. A silent fragment-match
+     * verdict looks identical to a semantic one, so the run must say which it
+     * got.
+     */
+    private void recordDegrade(long taskId, String cause) {
+        if (processEvents == null) {
+            return;
+        }
+        try {
+            processEvents.record("steps-gen", String.valueOf(taskId), String.valueOf(taskId), "warn",
+                    "语义覆盖核对不可用，本轮按片段匹配判定（结论精度下降）；原因：向量模型调用失败（"  // no-cjk-keep: operator-facing degrade notice (R63 three-element)
+                            + cause + "）。修法：到「系统设置 > 模型管理」核对向量模型端点与标识，"  // no-cjk-keep: operator-facing degrade notice (R63 three-element)
+                            + "或在项目设置指定本项目的向量模型后重试", null); // no-cjk-keep: operator-facing refusal (R63 three-element)
+        } catch (RuntimeException ignored) {
+            // never let the notice break the verdict path
+        }
     }
 }

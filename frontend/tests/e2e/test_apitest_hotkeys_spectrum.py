@@ -31,11 +31,12 @@ from conftest import (
     pick_project_in_header,
     sql_query,
 )
+from conftest import API_ORIGIN
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(900)
 
-TARGET_BASE = "http://127.0.0.1:8081"
+TARGET_BASE = API_ORIGIN
 ASSERTIONS = (
     '[{"type":"status","op":"equals","expect":200},'
     '{"type":"body","path":"$.status","op":"exact","expect":"UP"}]'

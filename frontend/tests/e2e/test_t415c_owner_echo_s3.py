@@ -23,11 +23,12 @@ from conftest import (
     assert_no_errors,
     click_after_mount,
 )
+from conftest import API_BASE
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
 
-API = "http://localhost:8081/api/v1"
+API = API_BASE
 
 
 def _clear_ctx(page):

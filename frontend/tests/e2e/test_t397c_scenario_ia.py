@@ -29,11 +29,12 @@ import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, api_login, assert_no_errors, sql_query
 from conftest import click_after_mount
+from conftest import API_BASE
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = "http://localhost:8081/api/v1"
+API = API_BASE
 LIST_URL = f"{BASE_URL}/#/mock/scenarios"
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 SCENARIO_COUNT = 35   # >=30 worst-scale fixture (display-scale iron law)

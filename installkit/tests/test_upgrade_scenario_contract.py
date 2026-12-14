@@ -178,6 +178,8 @@ def test_migrate_runs_even_when_head_already_at_remote(monkeypatch, tmp_path, ca
                         lambda db, dirs, allow_main: mark("repair", {"replayed": [], "failed": []}))
     monkeypatch.setattr(migrate_apply, "verify",
                         lambda db, dirs, allow_main: mark("verify", _clean_verify_report()))
+    monkeypatch.setattr(migrate_apply, "converge_vector_dimension",
+                        lambda db: {"action": "none", "from": 1536, "to": 1536})
     rc = ur.cmd_migrate(_NS(state_dir=str(tmp_path)))
     assert rc == 0
     assert ["ledger", "resync", "applied", "repair", "verify"] == seen, \
@@ -205,6 +207,8 @@ def test_migrate_empty_ledger_on_schema_built_db_books_baseline_not_executes(mon
                         lambda db, dirs, allow_main: {"replayed": [], "failed": []})
     monkeypatch.setattr(migrate_apply, "verify",
                         lambda db, dirs, allow_main: _clean_verify_report())
+    monkeypatch.setattr(migrate_apply, "converge_vector_dimension",
+                        lambda db: {"action": "none", "from": 1536, "to": 1536})
     rc = ur.cmd_migrate(_NS(state_dir=""))
     assert rc == 0
     assert calls.get("marked") is True
@@ -228,6 +232,8 @@ def test_migrate_empty_ledger_on_fresh_db_bootstraps_through_apply(monkeypatch):
                         lambda db, dirs, allow_main: {"replayed": [], "failed": []})
     monkeypatch.setattr(migrate_apply, "verify",
                         lambda db, dirs, allow_main: _clean_verify_report())
+    monkeypatch.setattr(migrate_apply, "converge_vector_dimension",
+                        lambda db: {"action": "none", "from": 1536, "to": 1536})
     assert ur.cmd_migrate(_NS(state_dir="")) == 0
     assert calls.get("applied") is True and "marked" not in calls
 
@@ -312,6 +318,8 @@ def test_migrate_cmd_resumes_pipeline_after_collision(monkeypatch, capsys):
                         lambda db, dirs, allow_main: {"replayed": [], "failed": []})
     monkeypatch.setattr(migrate_apply, "verify",
                         lambda db, dirs, allow_main: _clean_verify_report())
+    monkeypatch.setattr(migrate_apply, "converge_vector_dimension",
+                        lambda db: {"action": "none", "from": 1536, "to": 1536})
     assert ur.cmd_migrate(_NS(state_dir="")) == 0
     out = capsys.readouterr().out
     assert "collision resync: V336__seed.sql" in out

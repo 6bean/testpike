@@ -15,10 +15,11 @@ from conftest import (
     inject_token,
     sql_query,
 )
+from conftest import API_ORIGIN
 
 pytestmark = pytest.mark.timeout(600)
 
-TARGET_BASE = "http://127.0.0.1:8081"
+TARGET_BASE = API_ORIGIN
 HOPS = 20  # long enough to observe in-flight frames, well under the window cap
 PLAIN = '[{"type":"status","op":"equals","expect":200}]'
 

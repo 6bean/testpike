@@ -21,6 +21,7 @@ from conftest import (
     redis_cli,
     sql_query,
 )
+from conftest import API_ORIGIN
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(900)
@@ -50,7 +51,7 @@ _JPEG_B64 = base64.b64encode(bytes.fromhex(
     "faffda000c03010002110311003f00e3e8a28af08fe543ffd9"
 )).decode()
 
-ADMIN = "http://127.0.0.1:8081"
+ADMIN = API_ORIGIN
 
 
 # Frame-channel fixtures live in conftest (single source): these are thin

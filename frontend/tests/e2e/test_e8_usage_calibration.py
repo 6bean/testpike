@@ -16,6 +16,7 @@ from conftest import (
     llm_row_action,
     nav_to,
 )
+from conftest import core_base_url
 from playwright.sync_api import expect
 
 
@@ -108,7 +109,7 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
 
 
 
-CORE_INTERNAL_BASE = "http://localhost:8083/internal/llm-usage"
+CORE_INTERNAL_BASE = f"{core_base_url()}/internal/llm-usage"
 
 
 def _psql(sql):
