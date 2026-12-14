@@ -170,6 +170,25 @@ public final class StepVariableContract {
         return refinementCount(text) > 0;
     }
 
+    /**
+     * Single-source check for the save-gate placeholder whitelist: true when the
+     * bare token body (the text between the braces, braces excluded) parses as
+     * exactly one authorised refinement marker — prefix {@code REFINE} with a
+     * non-blank purpose. Shapes that merely resemble the marker ({@code REFINE}
+     * without a colon, {@code REFINE:} with no purpose, {@code REFINED:x},
+     * lowercase {@code refine:x}) stay false, so delegating never widens the
+     * grammar with a second allow list (R40). The dispatch door keeps blocking
+     * via {@link #refinementCount}, the same parse source.
+     */
+    public static boolean isRefinementToken(String placeholderBody) {
+        if (placeholderBody == null) {
+            return false;
+        }
+        List<Ref> refs = refsOf("{{" + placeholderBody + "}}");
+        return refs.size() == 1 && refs.get(0).kind() == Kind.REFINE
+                && !refs.get(0).key().isBlank();
+    }
+
     /** Distinct refinement markers carried by the text (the dispatch refusal count). */
     public static int refinementCount(String text) {
         int markers = 0;

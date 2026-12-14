@@ -178,10 +178,14 @@ class LlmProbeServiceTest {
     }
 
     /**
-     * The vision draft rides the chat face with an inline tiny image: the
+     * The vision draft rides the chat face with an inline image: the
      * serialized request must carry a multimodal content-part set (text plus a
      * base64 data URL image) so the trial genuinely exercises the provider's
      * vision path on the standard compatible endpoint.
+     *
+     * <p>The image must also be big enough to be accepted: providers enforce a
+     * minimum side (10px observed) and answer HTTP 400 for anything smaller, so
+     * a 1px probe reported a working model as broken.
      */
     @Test
     void visionDraftProbesChatFaceWithInlineImageParts() throws IOException {
@@ -196,8 +200,23 @@ class LlmProbeServiceTest {
                     "vision draft must carry an inline image part, got: " + sent);
             assertTrue(sent.contains("data:image/png;base64,"),
                     "the probe image must be an inline data URL, got: " + sent);
+            assertProbeImageClearsProviderSizeFloor();
             assertKeyNeverSerialized(result);
         }
+    }
+
+    /** PNG header check: the probe image must clear the 10px provider floor. */
+    private void assertProbeImageClearsProviderSizeFloor() {
+        String dataUrl = com.sixbean.testpike.aiservice.llm.domain.component
+                .LlmProbeService.PROBE_IMAGE_DATA_URL;
+        byte[] png = java.util.Base64.getDecoder().decode(dataUrl.substring(dataUrl.indexOf(',') + 1));
+        assertTrue(png.length > 24, "probe image must be a real PNG, got " + png.length + " bytes");
+        int width = ((png[16] & 0xff) << 24) | ((png[17] & 0xff) << 16)
+                | ((png[18] & 0xff) << 8) | (png[19] & 0xff);
+        int height = ((png[20] & 0xff) << 24) | ((png[21] & 0xff) << 16)
+                | ((png[22] & 0xff) << 8) | (png[23] & 0xff);
+        assertTrue(width > 10 && height > 10,
+                "probe image must clear the provider minimum side, got " + width + "x" + height);
     }
 
     /** The verdict is a paid-trial receipt: the key must never ride back. */

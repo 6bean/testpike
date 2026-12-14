@@ -93,4 +93,29 @@ class RequirementBatchDeleteBridgeTest {
         assertEquals(BizErrorCode.FORBIDDEN, ex.getCode());
         assertNull(requirementClient.lastBatchDelete(), "refused before any core call");
     }
+
+    /**
+     * Requirement hand-off: the document row asks for the points adopted from its
+     * own preview. The door forwards the project scope and the exact source
+     * anchor, and hands the id list back untouched (the requirement list
+     * rehydrates it through its id allow-list).
+     */
+    @Test
+    void requirementIdsBySourceForwardsScopeAndReturnsTheAdoptedIds() {
+        requirementClient.withRequirementIdsForSource(21L, 22L);
+        login("ADMIN");
+
+        List<Long> ids = controller.requirementIdsBySource(PROJECT_ID, "doc:42").getData();
+
+        assertEquals(List.of(21L, 22L), ids, "the document's adopted points reach the page");
+    }
+
+    /** A document whose points were never adopted answers empty, not an error. */
+    @Test
+    void requirementIdsBySourceAnswersEmptyWhenNothingWasAdopted() {
+        login("ADMIN");
+
+        assertEquals(List.of(), controller.requirementIdsBySource(PROJECT_ID, "doc:99").getData(),
+                "an empty answer is a real state the page explains, not a failure");
+    }
 }

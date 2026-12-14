@@ -137,6 +137,17 @@ export interface RequirementReanchorRunStart {
   total: number
 }
 
+/** Ids of the project's requirements anchored on one source (a document hands
+ *  off `doc:<id>`). Feeds the requirement list's structured id allow-list so the
+ *  document row can jump straight to its own adopted points. */
+export function listRequirementIdsBySource(projectId: number, sourceId: string): Promise<number[]> {
+  return request<number[]>({
+    url: `/projects/${projectId}/requirements/ids`,
+    method: 'get',
+    params: { sourceId },
+  })
+}
+
 export function listRequirements(params: RequirementQuery): Promise<PageResult<RequirementItem>> {
   const { ids, ...rest } = params
   // ids cross the HTTP boundary comma-separated (the server-side parser fails closed

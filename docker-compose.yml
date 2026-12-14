@@ -341,9 +341,14 @@ services:
       args:
         SERVICE: ai-service
         SERVICE_PORT: "8084"
+        # Document-image transcription runs the bundled OCR worker as a python
+        # subprocess; this image carries the worker, its interpreter and the
+        # RapidOCR runtime so the OCR leg works without a host install.
+        WITH_OCR: "1"
     environment:
       <<: *app-env
       AISERVICE_PORT: "8084"    # in-container port is free; the 18084 host workaround does not apply here
+      TP_OCR_WORKER_PATH: /app/native/ocr/ocr_worker.py
     ports:
       - "${APP_AISERVICE_HOST_PORT:-18084}:8084"    # shipped default host mapping
     depends_on:

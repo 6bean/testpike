@@ -40,6 +40,20 @@ public interface RequirementService {
      */
     PageResult<RequirementInfo> listUncovered(long projectId, int page, int size);
 
+    /**
+     * Ids of this project's live requirements whose source anchor equals the
+     * given source id (a document-backed point carries {@code doc:<id>}). Read
+     * door for the document-to-requirements hand-off: the caller lands on the
+     * requirement list through its structured id allow-list instead of asking
+     * the operator to retype a filter. Bounded by the same page cap as the
+     * allow-list itself.
+     *
+     * @param projectId project scope (never trusted from the client row)
+     * @param sourceId  exact source anchor, e.g. {@code doc:42}
+     * @return matching ids in insertion order; empty when nothing was adopted
+     */
+    java.util.List<Long> listIdsBySource(long projectId, String sourceId);
+
     
     RequirementInfo update(Long operatorId, long id, RequirementUpdateInput input);
 

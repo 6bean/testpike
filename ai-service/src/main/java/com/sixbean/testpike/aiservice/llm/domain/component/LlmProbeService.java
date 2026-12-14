@@ -38,10 +38,15 @@ public class LlmProbeService {
     static final int SAMPLE_MAX_CHARS = 600;
     /** Trial prompt: one short deterministic answer, cheap and easy to eyeball. */
     static final String PROBE_TEXT = "Reply with exactly: pong";
-    /** Built-in 1x1 PNG as an inline data URL: the vision trial exercises the
-     *  provider's multimodal path without referencing any external asset. */
-    static final String TINY_PNG_DATA_URL =
-            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    /** Built-in 32x32 PNG as an inline data URL: the vision trial exercises the
+     *  provider's multimodal path without referencing any external asset.
+     *  Size matters, not content: several compatible providers reject an image
+     *  whose smallest side is 1px ("the image length and width do not meet the
+     *  model restrictions"), so a 1x1 probe read as a broken endpoint for a
+     *  model that answers real screenshots fine. 32px clears every such floor
+     *  observed (10px) while keeping the request body tiny. */
+    static final String PROBE_IMAGE_DATA_URL =
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAALUlEQVR42mP4T2PAMGrBqAVD2AIGEsGoBaMWjFowasGoBcPTgtEqc9SCEWQBAKuE93k7oq+mAAAAAElFTkSuQmCC";
 
     private final ObjectMapper objectMapper;
 
@@ -60,7 +65,7 @@ public class LlmProbeService {
                 Duration.ofSeconds(clampSeconds(draft.timeoutSeconds())), objectMapper);
         try {
             List<ChatMessage> chatMessages = isVision(draft.modelType())
-                    ? List.of(ChatMessage.userVision(PROBE_TEXT, TINY_PNG_DATA_URL))
+                    ? List.of(ChatMessage.userVision(PROBE_TEXT, PROBE_IMAGE_DATA_URL))
                     : List.of(new ChatMessage("user", PROBE_TEXT));
             LlmProbeOutcome outcome = isEmbedding(draft.modelType())
                     ? client.probeEmbed(EmbeddingCompletionRequest.of(

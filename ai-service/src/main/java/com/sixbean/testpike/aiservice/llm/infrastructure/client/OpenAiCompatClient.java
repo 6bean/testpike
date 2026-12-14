@@ -540,7 +540,34 @@ public class OpenAiCompatClient {
         if (timeoutSignal(e.getCause())) {
             return new ServiceException("模型调用超时", BizErrorCode.AI_TIMEOUT);
         }
-        return new ServiceException("AI 供应商不可达: " + e.getMessage(), BizErrorCode.AI_PROVIDER_ERROR);
+        return new ServiceException("AI 供应商不可达: " + e.getMessage() + rootCauseHint(e), // no-cjk-keep: operator-facing refusal sentence
+                BizErrorCode.AI_PROVIDER_ERROR);
+    }
+
+    /**
+     * The transport message often ends in a bare {@code null} because the wrapped
+     * JDK exception carries no text (a refused or unresolvable connection reads
+     * exactly like that). Without the cause the operator cannot tell a wrong host
+     * from a stopped service, so the deepest cause is named in plain language.
+     */
+    private static String rootCauseHint(Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; depth < CAUSE_WALK_DEPTH && cause.getCause() != null; depth++) {
+            cause = cause.getCause();
+        }
+        String name = cause.getClass().getSimpleName();
+        String plain = switch (name) {
+            case "ConnectException" -> "目标地址拒绝连接，请确认服务已启动且端口可通"; // no-cjk-keep: operator-facing refusal tail
+            case "UnknownHostException" -> "目标域名解析失败，请检查地址拼写与网络"; // no-cjk-keep: operator-facing refusal tail
+            case "SocketTimeoutException" -> "连接建立超时，请确认网络可达"; // no-cjk-keep: operator-facing refusal tail
+            case "SSLHandshakeException", "SSLException" -> "TLS 握手失败，请确认协议与证书"; // no-cjk-keep: operator-facing refusal tail
+            default -> name;
+        };
+        String detail = cause.getMessage();
+        if (detail != null && !detail.isBlank() && !plain.equals(name)) {
+            return "（根因：" + plain + "）"; // no-cjk-keep: operator-facing refusal tail
+        }
+        return "（根因：" + plain + (detail == null || detail.isBlank() ? "" : "：" + detail) + "）"; // no-cjk-keep: operator-facing refusal tail
     }
 
     /** Max links the classifier walks below the first cause (defence against long or cyclic chains). */
