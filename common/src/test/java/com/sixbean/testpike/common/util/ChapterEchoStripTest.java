@@ -39,6 +39,16 @@ class ChapterEchoStripTest {
         // name typed by a human.
         assertNull(ChapterEchoStrip.strip("【第1块｜章节：（无章节）】"));
         assertNull(ChapterEchoStrip.strip("第1块｜章节：（无章节）"));
+        // A model may also echo the sentinel on its own (no header around it).
+        assertNull(ChapterEchoStrip.strip("（无章节）")); // no-cjk-keep: chapter sentinel fixture
+        assertNull(ChapterEchoStrip.strip("  （无章节）  ")); // no-cjk-keep: chapter sentinel fixture
+    }
+
+    @Test
+    void dropsSentinelPrefixKeepingTheHumanReadableSuffix() {
+        assertEquals("原型图 Q1 排班日历页", ChapterEchoStrip.strip("（无章节）· 原型图 Q1 排班日历页")); // no-cjk-keep: sentinel prefix fixture
+        assertEquals("文档信息表", ChapterEchoStrip.strip("（无章节）：文档信息表")); // no-cjk-keep: sentinel prefix fixture
+        assertNull(ChapterEchoStrip.strip("（无章节）·")); // no-cjk-keep: sentinel prefix fixture
     }
 
     @Test

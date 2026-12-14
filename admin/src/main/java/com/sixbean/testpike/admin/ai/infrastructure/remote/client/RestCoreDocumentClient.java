@@ -115,9 +115,18 @@ public class RestCoreDocumentClient implements CoreDocumentClient {
     }
 
     @Override
-    public void delete(long id) {
-        call(HttpMethod.DELETE, "/internal/documents/" + id, null,
+    public void delete(long id, boolean deleteRequirements, boolean deleteCases) {
+        String uri = "/internal/documents/" + id + "?deleteRequirements=" + deleteRequirements
+                + "&deleteCases=" + deleteCases;
+        call(HttpMethod.DELETE, uri, null,
                 new ParameterizedTypeReference<Response<Void>>() {
+                });
+    }
+
+    @Override
+    public com.sixbean.testpike.admin.ai.api.dto.DocumentDeletionImpactView deletionImpact(long id) {
+        return call(HttpMethod.GET, "/internal/documents/" + id + "/deletion-impact", null,
+                new ParameterizedTypeReference<Response<com.sixbean.testpike.admin.ai.api.dto.DocumentDeletionImpactView>>() {
                 });
     }
 

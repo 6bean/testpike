@@ -84,9 +84,19 @@ public class DocumentInternalController {
 
  
     @DeleteMapping("/{id}")
-    public Response<Void> delete(@PathVariable long id) {
-        documentService.delete(OperatorContext.currentOperatorId(), id);
+    public Response<Void> delete(@PathVariable long id,
+                                 @RequestParam(required = false) Boolean deleteRequirements,
+                                 @RequestParam(required = false) Boolean deleteCases) {
+        documentService.delete(OperatorContext.currentOperatorId(), id,
+                Boolean.TRUE.equals(deleteRequirements), Boolean.TRUE.equals(deleteCases));
         return Response.builderSuccess(null);
+    }
+
+    /** Impact preview of a document delete: derived requirement points, linked cases, knowledge copies. */
+    @GetMapping("/{id}/deletion-impact")
+    public Response<com.sixbean.testpike.core.document.api.dto.DocumentDeletionImpact> deletionImpact(
+            @PathVariable long id) {
+        return Response.builderSuccess(documentService.deletionImpact(id));
     }
 
     /**

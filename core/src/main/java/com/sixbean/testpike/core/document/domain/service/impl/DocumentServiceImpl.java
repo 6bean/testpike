@@ -9,7 +9,11 @@ import com.sixbean.testpike.core.audit.domain.component.AuditSnapshot;
 import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
+import com.sixbean.testpike.core.document.api.dto.DocumentDeletionImpact;
 import com.sixbean.testpike.core.document.api.dto.DocumentInfo;
+import com.sixbean.testpike.core.cases.domain.service.CaseService;
+import com.sixbean.testpike.core.knowledge.domain.component.KnowledgeLedgerCleanupSupport;
+import com.sixbean.testpike.core.requirement.domain.service.RequirementService;
 import com.sixbean.testpike.core.document.domain.component.ChunkPiece;
 import com.sixbean.testpike.common.storage.DocumentFileTypes;
 import com.sixbean.testpike.core.document.domain.component.DocumentFormatMagic;
@@ -159,6 +163,11 @@ public class DocumentServiceImpl implements DocumentService {
     /** Delete-path hook: a removed object finalizes its pending impact rows at once. */
     private final com.sixbean.testpike.core.linkage.domain.component.LinkageImpactOrphanSweeper
             linkageImpactSweeper;
+    /** Optional derived-asset deletion on the document delete door. */
+    private final RequirementService requirementService;
+    private final CaseService caseService;
+    /** Knowledge copies derived from a deleted document always leave with it. */
+    private final KnowledgeLedgerCleanupSupport knowledgeLedgerCleanup;
 
     public DocumentServiceImpl(JdbcTemplate jdbcTemplate,
                               ArtifactStorage artifactStorage,
@@ -179,7 +188,12 @@ public class DocumentServiceImpl implements DocumentService {
                                       .PdfPageCountProbe pdfPageCountProbe,
                               DocSetService docSetService,
                               com.sixbean.testpike.core.linkage.domain.component.LinkageImpactOrphanSweeper
-                                      linkageImpactSweeper) {
+                                      linkageImpactSweeper,
+                              @org.springframework.context.annotation.Lazy
+                              RequirementService requirementService,
+                              @org.springframework.context.annotation.Lazy
+                              CaseService caseService,
+                              KnowledgeLedgerCleanupSupport knowledgeLedgerCleanup) {
         this.jdbcTemplate = jdbcTemplate;
         this.artifactStorage = artifactStorage;
         this.systemConfigReader = systemConfigReader;
@@ -195,6 +209,9 @@ public class DocumentServiceImpl implements DocumentService {
         this.pdfPageCountProbe = pdfPageCountProbe;
         this.docSetService = docSetService;
         this.linkageImpactSweeper = linkageImpactSweeper;
+        this.requirementService = requirementService;
+        this.caseService = caseService;
+        this.knowledgeLedgerCleanup = knowledgeLedgerCleanup;
     }
 
     @Override
@@ -765,15 +782,33 @@ public class DocumentServiceImpl implements DocumentService {
     }
 
     @Override
+    public DocumentDeletionImpact deletionImpact(long id) {
+        DocumentInfo current = requireDocument(id);
+        long projectId = current.projectId();
+        List<Long> derivedRequirementIds = documentDerivedRequirementIds(projectId, id);
+        List<Long> derivedCaseIds = derivedRequirementIds.isEmpty()
+                ? List.of() : casesLinkedToRequirements(derivedRequirementIds);
+        long knowledgeCount = knowledgeLedgerCleanup.countDocumentLedgers(projectId, id);
+        return new DocumentDeletionImpact(derivedRequirementIds.size(), derivedCaseIds.size(), knowledgeCount);
+    }
+
+    @Override
     @Transactional
     @Audit(objectType = "document", action = "doc_delete", objectId = "#id")
     public void delete(long operatorId, long id) {
-        DocumentInfo current = jdbcTemplate.query(DOCUMENT_COLUMNS + " WHERE id = ?", MAPPER, id)
-                .stream().findFirst().orElse(null);
-        if (current == null) {
-            throw new ServiceException("文档不存在（或已删除）"
-                    + "，请点「刷新」确认列表最新记录，无需重复删除", BizErrorCode.NOT_FOUND).withMessageKey("document.delete.not_found");
-        }
+        deleteInternal(operatorId, id, false, false);
+    }
+
+    @Override
+    @Transactional
+    @Audit(objectType = "document", action = "doc_delete", objectId = "#id")
+    public void delete(long operatorId, long id, boolean deleteRequirements, boolean deleteCases) {
+        deleteInternal(operatorId, id, deleteRequirements, deleteCases);
+    }
+
+    private void deleteInternal(long operatorId, long id, boolean deleteRequirements, boolean deleteCases) {
+        DocumentInfo current = requireDocument(id);
+        long projectId = current.projectId();
         AuditLogContext.setBefore(AuditSnapshot.snapshot(current));
         String storageKey = current.storageKey();
         // Harvested embedded-picture objects leave with the document row: the
@@ -785,6 +820,46 @@ public class DocumentServiceImpl implements DocumentService {
                 String.class, id)) {
             artifactStorage.deleteQuietly(assetKey);
         }
+        // Caller-chosen derived assets leave first (child rows before their
+        // parents). Cases and requirement points go through their own standard
+        // doors so snapshots, audit rows and retirement events stay single-
+        // sourced. The knowledge copies derived from the deleted items leave in
+        // the same transaction: none of them can outlive the source row.
+        List<Long> derivedRequirementIds = documentDerivedRequirementIds(projectId, id);
+        List<Long> derivedCaseIds = derivedRequirementIds.isEmpty()
+                ? List.of() : casesLinkedToRequirements(derivedRequirementIds);
+        if (deleteCases && !derivedCaseIds.isEmpty()) {
+            for (Long caseId : derivedCaseIds) {
+                caseService.delete(operatorId, caseId);
+            }
+            deleteCaseRequirementLinks("case_id", derivedCaseIds);
+            knowledgeLedgerCleanup.purgeCases(projectId, derivedCaseIds);
+        }
+        if (deleteRequirements && !derivedRequirementIds.isEmpty()) {
+            // Unlink whatever cases stay behind so the requirement delete door
+            // (which refuses linked requirement points) can run.
+            deleteCaseRequirementLinks("requirement_id", derivedRequirementIds);
+            for (Long requirementId : derivedRequirementIds) {
+                requirementService.delete(operatorId, requirementId);
+            }
+            knowledgeLedgerCleanup.purgeRequirements(projectId, derivedRequirementIds);
+        }
+        // The knowledge copies derived from the document itself always leave
+        // with it: the ledger rows and their vector chunks are pure retrieval
+        // copies of the deleted original and must never keep feeding search or
+        // generation.
+        knowledgeLedgerCleanup.purgeDocument(projectId, id);
+        // Remaining document-derived side rows that carry no cascade: the
+        // summary cache and generation jobs cannot outlive their document, the
+        // change-analysis history rows referencing it go with it, and indexed
+        // spec previews release the nullable reference instead of blocking the
+        // delete on a foreign key.
+        jdbcTemplate.update("DELETE FROM tp_doc_summary_cache WHERE document_id = ?", id);
+        jdbcTemplate.update("DELETE FROM tp_qa_gen_job WHERE document_id = ?", id);
+        jdbcTemplate.update("DELETE FROM tp_doc_change_analysis"
+                + " WHERE old_document_id = ? OR new_document_id = ?", id, id);
+        jdbcTemplate.update("UPDATE tp_api_spec_preview SET source_document_id = NULL"
+                + " WHERE source_document_id = ?", id);
         jdbcTemplate.update("UPDATE tp_requirement SET source_id=NULL, updated_at=now() "
                         + "WHERE source_id=?", ExtractionSourceId.forDocument(id));
         // Anchor disposition ledger (append-only): requirement rows keep the
@@ -813,6 +888,57 @@ public class DocumentServiceImpl implements DocumentService {
         eventTrimSweeper.purgeJobEvents(AiTaskEventTrimSweeper.KIND_DOC_EXTRACT, String.valueOf(id));
         eventTrimSweeper.purgeJobEvents(AiTaskEventTrimSweeper.KIND_QA_GEN, String.valueOf(id));
         artifactStorage.deleteQuietly(storageKey);
+    }
+
+    private DocumentInfo requireDocument(long id) {
+        DocumentInfo current = jdbcTemplate.query(DOCUMENT_COLUMNS + " WHERE id = ?", MAPPER, id)
+                .stream().findFirst().orElse(null);
+        if (current == null) {
+            // no-cjk-keep: pre-existing user-facing refusal text preserved verbatim
+            throw new ServiceException("文档不存在（或已删除）" // no-cjk-keep: pre-existing refusal text
+                    + "，请点「刷新」确认列表最新记录，无需重复删除", BizErrorCode.NOT_FOUND).withMessageKey("document.delete.not_found"); // no-cjk-keep: pre-existing refusal text
+        }
+        return current;
+    }
+
+    /**
+     * Requirement points derived from one document: either carried through the
+     * extraction source id (doc:id) or anchored to it. Soft-deleted rows are
+     * excluded; the project filter keeps the anchor comparison scoped.
+     */
+    private List<Long> documentDerivedRequirementIds(long projectId, long documentId) {
+        return jdbcTemplate.queryForList(
+                "SELECT id FROM tp_requirement WHERE project_id = ? AND deleted = 0"
+                        + " AND (source_id = ?"
+                        + " OR (source_anchor->>'documentId' ~ '^[0-9]+$'"
+                        + " AND (source_anchor->>'documentId')::bigint = ?)) ORDER BY id",
+                Long.class, projectId, ExtractionSourceId.forDocument(documentId), documentId);
+    }
+
+    /** Live test cases linked to any of the given requirement points. */
+    private List<Long> casesLinkedToRequirements(List<Long> requirementIds) {
+        if (requirementIds.isEmpty()) {
+            return List.of();
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(requirementIds.size(), "?"));
+        return jdbcTemplate.queryForList(
+                "SELECT DISTINCT cr.case_id FROM tp_case_requirement cr"
+                        + " JOIN tp_test_case tc ON tc.id = cr.case_id AND tc.deleted = 0"
+                        + " WHERE cr.requirement_id IN (" + placeholders + ") ORDER BY cr.case_id",
+                Long.class, requirementIds.toArray());
+    }
+
+    /** Removes requirement/case link rows for one side of the pair. */
+    private void deleteCaseRequirementLinks(String column, List<Long> ids) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        if (!"case_id".equals(column) && !"requirement_id".equals(column)) {
+            throw new IllegalArgumentException("unsupported link column: " + column);
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        jdbcTemplate.update("DELETE FROM tp_case_requirement WHERE " + column
+                + " IN (" + placeholders + ")", ids.toArray());
     }
 
     private void assertProjectExists(long projectId) {

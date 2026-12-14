@@ -335,6 +335,9 @@ public enum PublicEndpointRegistry {
     /** Explicit cancel of a running extraction (write door = same surface as upload/extract). */
     AI_DOCUMENTS_EXTRACTION_CANCEL("POST", "/api/v1/ai/documents/{id}/extraction-cancel",
             "cancel extraction (K6 lead / ADMIN and non-development gate)"),
+    /** Impact preview of a document delete: derived requirement points, linked cases, knowledge copies (read door = assertCanView). */
+    AI_DOCUMENTS_DELETION_IMPACT("GET", "/api/v1/ai/documents/{id}/deletion-impact",
+            "document delete impact preview (K6 project-member / H1 isolation gate)"),
     /** In-place category edit (write door = same surface as upload; lock 40901 is decided by core alone). */
     AI_DOCUMENTS_UPDATE_CATEGORY("PATCH", "/api/v1/ai/documents/{id}/category",
             "document category inline edit (K6 lead / ADMIN and non-development gate)"),

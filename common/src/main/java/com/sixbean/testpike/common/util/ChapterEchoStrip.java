@@ -30,18 +30,32 @@ public final class ChapterEchoStrip {
     /** The chapter-less sentinel emitted by the header producer. */
     private static final String NO_CHAPTER_SENTINEL = "（无章节）";
 
+    /** Separators a model may place between the sentinel and a real suffix. */
+    private static final Pattern SENTINEL_SEPARATOR = Pattern.compile("^[·・•:：\\-]\\s*"); // no-cjk-keep: punctuation-only sentinel separators
+
     private ChapterEchoStrip() {
     }
 
     /**
      * @param raw chapter value as produced by the model
      * @return the inner chapter when {@code raw} is a whole-string chunk
-     *         header echo (null for the sentinel), otherwise {@code raw}
+     *         header echo (null for the sentinel), null when {@code raw} is
+     *         the bare no-chapter sentinel, the suffix when the sentinel only
+     *         prefixes a human-readable caption, otherwise {@code raw}
      *         unchanged; null passes through.
      */
     public static String strip(String raw) {
         if (raw == null || raw.isBlank()) {
             return raw;
+        }
+        String folded = raw.trim();
+        if (NO_CHAPTER_SENTINEL.equals(folded)) {
+            return null;
+        }
+        if (folded.startsWith(NO_CHAPTER_SENTINEL)) {
+            String rest = folded.substring(NO_CHAPTER_SENTINEL.length()).trim();
+            rest = SENTINEL_SEPARATOR.matcher(rest).replaceFirst("").trim();
+            return rest.isEmpty() ? null : rest;
         }
         Matcher m = ECHO.matcher(raw);
         if (!m.matches()) {

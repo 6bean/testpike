@@ -47,7 +47,19 @@ public interface CoreDocumentClient {
     DocumentInfoView get(long id);
 
     
-    void delete(long id);
+    default void delete(long id) {
+        delete(id, false, false);
+    }
+
+    /**
+     * Deletes the document; the knowledge copies derived from it always leave
+     * with it, requirement points and linked cases only when the matching flag
+     * is on. The core service owns the single decision.
+     */
+    void delete(long id, boolean deleteRequirements, boolean deleteCases);
+
+    /** Impact preview of a document delete (requirement / case / knowledge counts). */
+    com.sixbean.testpike.admin.ai.api.dto.DocumentDeletionImpactView deletionImpact(long id);
 
     /** In-place category edit (field-level PATCH under the row lock; stale token=40901). */
     DocumentInfoView updateCategory(long id, DocumentCategoryRequest request);
