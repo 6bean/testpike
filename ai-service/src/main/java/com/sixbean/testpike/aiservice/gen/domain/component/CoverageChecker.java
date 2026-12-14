@@ -185,7 +185,8 @@ public class CoverageChecker {
             processEvents.record("steps-gen", String.valueOf(taskId), String.valueOf(taskId), "warn",
                     "语义覆盖核对不可用，本轮按片段匹配判定（结论精度下降）；原因：向量模型调用失败（"  // no-cjk-keep: operator-facing degrade notice (R63 three-element)
                             + cause + "）。修法：到「系统设置 > 模型管理」核对向量模型端点与标识，"  // no-cjk-keep: operator-facing degrade notice (R63 three-element)
-                            + "或在项目设置指定本项目的向量模型后重试", null); // no-cjk-keep: operator-facing refusal (R63 three-element)
+                            + "或在项目设置指定本项目的向量模型后重试", // no-cjk-keep: operator-facing refusal (R63 three-element)
+                    "{\"code\":\"embedding-coverage-degrade\"}");
         } catch (RuntimeException ignored) {
             // never let the notice break the verdict path
         }

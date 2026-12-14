@@ -291,6 +291,11 @@ def test_installer_third_party_imports_covered_by_requirements_file():
                 if ln.strip() and not ln.strip().startswith("#")}
     kit = os.path.join(ROOT, "installkit")
     local_modules = {f[:-3] for f in os.listdir(kit) if f.endswith(".py")}
+    # Repo-local shared modules live in scripts/ (e.g. chain_slot is the single
+    # source for vector-column alignment); importing them is not a dependency.
+    scripts_dir = os.path.join(ROOT, "scripts")
+    if os.path.isdir(scripts_dir):
+        local_modules |= {f[:-3] for f in os.listdir(scripts_dir) if f.endswith(".py")}
     external = set()
     for fn in os.listdir(kit):
         if not fn.endswith(".py"):
