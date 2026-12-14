@@ -55,6 +55,36 @@ def test_backend_dockerfile_exists_and_is_layered():
     assert re.search(r"^USER ", text, re.M), "runtime must drop to a non-root user"
 
 
+def test_backend_dockerfile_exposes_only_the_service_port():
+    # One recipe builds five services, so a shared EXPOSE line reported every
+    # service port in every image metadata (docker inspect showed six open
+    # ports on a container that listens on one). The exposed port is now a
+    # build argument supplied per service from compose; compose port mappings
+    # and healthchecks address their ports explicitly and never relied on it.
+    text = DOCKERFILE_BACKEND.read_text(encoding="utf-8")
+    runtime = text.split("FROM eclipse-temurin", 1)[-1]
+    assert re.search(r"^ARG SERVICE_PORT$", runtime, re.M), (
+        "the runtime stage must declare SERVICE_PORT so EXPOSE can use it")
+    assert re.search(r"^EXPOSE \$\{SERVICE_PORT\}$", runtime, re.M), (
+        "EXPOSE must publish only the port of the service being built")
+    assert "EXPOSE 8081 8082" not in text, (
+        "the shared multi-port EXPOSE line must not come back")
+    services = _compose()["services"]
+    expected = {
+        "tp-core": ("core", "8083"),
+        "tp-admin": ("admin", "8081"),
+        "tp-api": ("api", "8082"),
+        "tp-ai-service": ("ai-service", "8084"),
+        "tp-mock-server": ("mock-server", "18085"),
+    }
+    for name, (service, port) in expected.items():
+        args = (services[name].get("build") or {}).get("args") or {}
+        assert args.get("SERVICE") == service, f"{name}: SERVICE build arg drifted"
+        assert str(args.get("SERVICE_PORT")) == port, (
+            f"{name}: SERVICE_PORT must be {port} (the in-container port "
+            "compose publishes and healthchecks for this service)")
+
+
 def test_backend_dockerfile_bakes_no_secrets():
     text = DOCKERFILE_BACKEND.read_text(encoding="utf-8")
     assert not re.search(r"^COPY .*\.env", text, re.M), (
