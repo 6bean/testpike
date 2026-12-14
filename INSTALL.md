@@ -70,6 +70,10 @@ a default, so you can press Enter through), then installs step by step. Guarante
 | `--scenario=scale-in` | Drains first, then removes only what installkit itself installed |
 | `--scenario=engines --engine=<code> [--dry-run]` | Adds or swaps load-test engines from descriptors (e.g. k6, Gatling) |
 
+The `app` profile always includes `tp-mock-server` (the mock traffic plane). It is an
+optional door, not a boot dependency: with the mock stopped or never installed, the
+console and every other door keep serving, and only `/mocks/**` answers 502.
+
 ### 2.3 Resource tiers
 
 The wizard asks for a tier; skip the question with `--tier=lightweight|standard|full`.
@@ -186,6 +190,7 @@ Work top to bottom; each row is one command (or one click) with the pass conditi
 | 8 | Executor pool (full tier) | `python3 executor/runner.py` on an installed executor machine, then console → executors page | runner registers and shows `online` with heartbeat |
 | 9 | End-to-end smoke | open a seeded API-case journey and run it against the built-in fixture target | batch reaches a terminal state with report/screenshots |
 | 10 | Logs reachable | `ls ~/.testpike-installkit/logs` | dated install logs exist |
+| 11 | Mock door degrades alone | `docker compose --profile app stop tp-mock-server`, then `curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/mocks/probe` | console `/` still answers 200 while `/mocks/probe` answers 502 |
 
 Anything red: run `bash installkit/install.sh --scenario=repair` — it re-probes, fills what is
 missing in place, prints a structured report, and re-checks after fixing.
@@ -219,6 +224,7 @@ missing in place, prints a structured report, and re-checks after fixing.
 | Login says locked | Repeated wrong passwords | Lockout is time-boxed — wait, or reset via `docker exec <postgres-container> psql -U testpike -d testpike -c "update tp_user set fail_count=0, locked_until=null where username='admin'"` |
 | AI features time out | Real gateway unreachable / short timeout | Check `LLM_BASE_URL`/`LLM_API_KEY`, keep `LLM_TIMEOUT_SECONDS` ≥ 800, or flip `LLM_MOCK_ENABLED=true` to isolate the network from the pipeline |
 | Docker pull slow in your region | Registry latency | Re-run with `--mirror-base-url=<your mirror root>` (first scenario) or set the platform key on the cluster page |
+| Console unreachable; the web container log shows `[emerg] host not found in upstream` | An upstream named at nginx config load does not resolve — images before v0.3.0 defaulted the required doors to `<prefix>-admin` / `<prefix>-api` container names, so a stack with a custom `TP_CONTAINER_PREFIX` crash-loops | Install from v0.3.0 or later (the doors use the service aliases `tp-admin` / `tp-api`), and never point `TP_*_UPSTREAM` at container names. A stopped mock alone only turns `/mocks/**` into 502; the console keeps serving |
 | Middleware won't start: `failed to resolve reference` / `i/o timeout` | This host cannot reach Docker Hub directly (blocked egress, poisoned DNS) | The installer already detours: each missing image is pulled through an accelerator and re-tagged to the name compose expects (no admin needed); when `daemon.json` is writable it also merges `registry-mirrors` and restarts the engine — and it refuses to restart while containers belonging to other systems are running, printing the command instead. Everything is hot-reloadable: `TP_DOCKER_MIRRORS=<host>[,...]`, `TP_DOCKER_RELAY=off` to disable, `TP_DOCKER_*_TIMEOUT_S`. If nothing is reachable the installer prints the offline ferry recipe (`docker save` on any seeded host → copy the tar → `docker load`). Re-run the same command to resume |
 | Unsure what broke | — | `bash installkit/install.sh --scenario=repair` then read `~/.testpike-installkit/logs/` |
 
