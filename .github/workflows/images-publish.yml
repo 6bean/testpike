@@ -48,7 +48,10 @@ jobs:
             build_args: "SERVICE=api SERVICE_PORT=8082"
           - service: ai-service
             dockerfile: deploy/docker/Dockerfile.backend
-            build_args: "SERVICE=ai-service SERVICE_PORT=8084"
+            # Document-image transcription shells out to the bundled python OCR
+            # worker, so the published ai-service image carries the interpreter
+            # and the RapidOCR runtime (the other services stay slim).
+            build_args: "SERVICE=ai-service SERVICE_PORT=8084 WITH_OCR=1"
           - service: mock-server
             dockerfile: deploy/docker/Dockerfile.backend
             build_args: "SERVICE=mock-server SERVICE_PORT=18085"

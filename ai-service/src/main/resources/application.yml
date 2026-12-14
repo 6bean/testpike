@@ -70,3 +70,15 @@ logging:
 
 core:
   base-url: ${CORE_BASE_URL:http://localhost:8083}
+
+# Document-image transcription runs the bundled python OCR worker as a
+# subprocess. These are the deployment keys the refusal message names, so they
+# must be the ones an operator can actually set: the image sets
+# TP_OCR_WORKER_PATH, a host install may leave it blank and let the service find
+# the worker beside the jar. python defaults to python3; the timeout bounds one
+# worker call.
+testpike:
+  ocr:
+    worker-path: ${TP_OCR_WORKER_PATH:}
+    python: ${TP_OCR_PYTHON:python3}
+    timeout-seconds: ${TP_OCR_TIMEOUT_S:120}

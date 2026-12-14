@@ -327,3 +327,42 @@ def test_executor_requirements_pin_the_playwright_version():
     text = (REPO / "executor" / "requirements.txt").read_text(encoding="utf-8")
     assert re.search(r"^playwright==\d+\.\d+\.\d+$", text, re.M), (
         "playwright must be pinned exactly, not a >= range")
+
+
+def test_ocr_layer_ships_only_with_the_service_that_runs_it():
+    """Document-image transcription shells out to a python worker.
+
+    The jar alone can never OCR: the ai-service image must carry the worker, its
+    interpreter and the RapidOCR runtime, while the other four backend services
+    stay slim (the layer costs hundreds of megabytes and they never call it).
+    """
+    services = _compose()["services"]
+    ai_args = (services["tp-ai-service"].get("build") or {}).get("args") or {}
+    assert str(ai_args.get("WITH_OCR")) == "1", (
+        "the ai-service image must build with the OCR layer (WITH_OCR=1)")
+    env = services["tp-ai-service"].get("environment") or {}
+    if isinstance(env, list):
+        env = dict(kv.split("=", 1) for kv in env)
+    assert env.get("TP_OCR_WORKER_PATH") == "/app/native/ocr/ocr_worker.py", (
+        "the worker path inside the image must be the one the image ships")
+    for name in ["tp-core", "tp-admin", "tp-api"]:
+        args = (services[name].get("build") or {}).get("args") or {}
+        assert "WITH_OCR" not in args, (
+            f"{name} must not carry the OCR layer (it never transcribes images)")
+
+
+def test_backend_dockerfile_wires_the_ocr_layer_behind_the_flag():
+    text = DOCKERFILE_BACKEND.read_text(encoding="utf-8")
+    assert "ARG WITH_OCR" in text, "the OCR layer must be a build flag, not always-on"
+    assert "rapidocr_onnxruntime==" in text, (
+        "the layer must pin the RapidOCR runtime the bundled worker imports")
+    assert "native/ocr" in text, "the worker script must be copied into the image"
+
+
+def test_published_ai_service_image_turns_the_ocr_layer_on():
+    """A release image built without the flag would ship an OCR leg that cannot run."""
+    text = (REPO / ".github" / "workflows" / "images-publish.yml").read_text(encoding="utf-8")
+    ai_row = [line for line in text.splitlines() if "SERVICE=ai-service" in line]
+    assert ai_row, "the publish matrix must build the ai-service image"
+    assert any("WITH_OCR=1" in line for line in ai_row), (
+        "the published ai-service image must be built with WITH_OCR=1")
