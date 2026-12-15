@@ -9,7 +9,7 @@ package com.sixbean.testpike.core.llmconfig.api.dto;
  *
  * @param ok               whether the provider answered the probe call
  * @param errorType        connect_refused / timeout / auth_failed / account_blocked / model_not_found /
- *                         rate_limited / provider_error / invalid_config; null when ok
+ *                         rate_limited / provider_error / invalid_config / dim_mismatch; null when ok
  * @param errorDetail      provider-side reason text; never contains credentials
  * @param headersMs        elapsed until response headers; null when absent
  * @param firstByteMs      elapsed until the first streamed delta; null when absent

@@ -10,9 +10,12 @@
 # Exit codes: 0 = transient resolver flake, 1 = real signal (no retry),
 #             2 = usage error (log path missing or unreadable).
 #
-# Safety invariant: once a single test has executed ("Tests run:" appears),
-# the run carries a real suite signal and is never classified transient, so a
-# genuine red can not be masked by retries.
+# Safety invariant: a genuine test failure is never classified transient, so it
+# can not be masked by retries. A bare "Tests run:" line is not that signal:
+# with -pl common,<module> -am the common module completes its whole suite
+# before the target module attempts dependency resolution, so a resolver flake
+# on the target module always appears AFTER passing "Tests run:" lines. Only
+# failed or errored tests (surefire failure markers) block a retry.
 set -u
 
 # Plain-substring fingerprints of Maven resolution failures (grep -F, no regex).
@@ -26,7 +29,7 @@ FINGERPRINTS=(
 classify() {
   log="$1"
   [ -f "$log" ] || return 2
-  if grep -q "Tests run:" "$log"; then
+  if grep -qE 'Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAILURE|ERROR)!' "$log"; then
     return 1
   fi
   for fp in "${FINGERPRINTS[@]}"; do
@@ -78,11 +81,31 @@ EOF
 [ERROR] /src/Main.java:[10,4] cannot find symbol
 [INFO] BUILD FAILURE
 EOF
+  cat > "$tmpdir/reactor-common-green-resolver-flake.log" <<'EOF'
+[INFO] Running com.sixbean.testpike.common.LockWatchdogTest
+[WARNING] Tests run: 8092, Failures: 0, Errors: 0, Skipped: 2
+[ERROR] Failed to read artifact descriptor for io.gatling:gatling-core:jar:3.13.5
+[ERROR]   Caused by: The following artifacts could not be resolved: io.gatling:gatling-core:pom:3.13.5 (absent): status code: 429, reason phrase: Too Many Requests (429)
+[INFO] BUILD FAILURE
+EOF
+  cat > "$tmpdir/test-failure-with-resolver-error.log" <<'EOF'
+[ERROR] Tests run: 5, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.2 s <<< FAILURE!
+[ERROR] Failed to read artifact descriptor for org.postgresql:postgresql:jar:42.7.7
+[ERROR]   Caused by: The following artifacts could not be resolved: org.postgresql:postgresql:pom:42.7.7 (absent)
+EOF
+  cat > "$tmpdir/tests-pass-then-compile-error.log" <<'EOF'
+[WARNING] Tests run: 40, Failures: 0, Errors: 0, Skipped: 1
+[ERROR] /src/Main.java:[10,4] cannot find symbol
+[INFO] BUILD FAILURE
+EOF
   check 0 "positive-import-pom" "$tmpdir/import-pom.log"
   check 0 "positive-resolver-exception" "$tmpdir/resolver-exception.log"
   check 0 "positive-could-not-read" "$tmpdir/could-not-read.log"
+  check 0 "positive-reactor-common-green-resolver-flake" "$tmpdir/reactor-common-green-resolver-flake.log"
   check 1 "negative-real-test-red" "$tmpdir/real-test-red.log"
   check 1 "negative-resolver-phrase-after-tests" "$tmpdir/resolver-noise-after-tests.log"
+  check 1 "negative-test-failure-with-resolver-error" "$tmpdir/test-failure-with-resolver-error.log"
+  check 1 "negative-tests-pass-then-compile-error" "$tmpdir/tests-pass-then-compile-error.log"
   check 1 "negative-compile-error" "$tmpdir/compile-error.log"
   echo "MVN-TRANSIENT-SELFTEST pass=$pass fail=$fail"
   [ "$fail" -eq 0 ] || exit 1

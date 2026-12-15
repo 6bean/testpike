@@ -33,6 +33,13 @@ class EmbeddingAvailabilityRefusalsTest {
     }
 
     @Test
+    void providerModelNotFoundReplyIsRecognisedAsConfiguredState() {
+        assertTrue(EmbeddingAvailabilityRefusals.isConfigState(
+                        "AI provider call failed: Model not exist. (HTTP 404)"),
+                "a model missing on the endpoint is deterministic configuration state, not a transient fault");
+    }
+
+    @Test
     void genuineFaultStaysAFault() {
         assertFalse(EmbeddingAvailabilityRefusals.isConfigState(
                 "Embedding endpoint refused the connection (503 from gateway)"));

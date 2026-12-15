@@ -150,4 +150,68 @@ describe('useDeviceWallThumbnails', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(fetcher.mock.calls.length).toBe(n)
   })
+
+  // Delete-race contract: a row deleted through the wall UI stays in the
+  // roster snapshot for a beat (delete is committed server-side before the
+  // list reload lands). Without suspend() the 1fps round keeps reading the
+  // gone device and the browser logs a real 404 + console error.
+  it('suspend() drops the cell, blocks later rounds even while the roster still lists it', async () => {
+    let ids = [1, 2]
+    const fetcher = vi.fn(async (id: number) => cell(id))
+    const { cells, start, stop, suspend } = useDeviceWallThumbnails(() => ids, {
+      fetch: fetcher,
+      intervalMs: 1000,
+    })
+    start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(cells.value[2].view?.state).toBe('LIVE')
+    suspend(2) // roster intentionally NOT pruned yet (the race window)
+    expect(cells.value[2]).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(3000)
+    const callsForTwo = fetcher.mock.calls.filter((c) => c[0] === 2).length
+    expect(callsForTwo).toBe(1) // only the pre-suspend round ever touched it
+    stop()
+  })
+
+  it('resume() puts a suspended device back into the rounds', async () => {
+    const fetcher = vi.fn(async (id: number) => cell(id))
+    const { cells, start, stop, suspend, resume } = useDeviceWallThumbnails(() => [7], {
+      fetch: fetcher,
+      intervalMs: 1000,
+    })
+    start()
+    await vi.advanceTimersByTimeAsync(0)
+    suspend(7)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(fetcher.mock.calls.filter((c) => c[0] === 7).length).toBe(1)
+    resume(7) // e.g. the delete was rejected (device still exists server-side)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetcher.mock.calls.filter((c) => c[0] === 7).length).toBeGreaterThan(1)
+    expect(cells.value[7].view?.state).toBe('LIVE')
+    stop()
+  })
+
+  it('an aborted in-flight read is not counted as a failed cell nor a backoff streak', async () => {
+    const fetcher = vi.fn(
+      (id: number, signal?: AbortSignal) =>
+        new Promise((resolve, reject) => {
+          signal?.addEventListener('abort', () =>
+            reject(new DOMException('thumbnail read canceled', 'AbortError')),
+          )
+        }),
+    )
+    const { cells, start, stop, suspend } = useDeviceWallThumbnails(() => [5], {
+      fetch: fetcher,
+      intervalMs: 1000,
+    })
+    start()
+    await vi.advanceTimersByTimeAsync(0) // round is pending — fetcher never resolves
+    // each read must carry an abort signal so a delete can cancel it
+    expect(fetcher.mock.calls[0][1]).toBeInstanceOf(AbortSignal)
+    suspend(5) // aborts the pending read
+    await vi.advanceTimersByTimeAsync(3000)
+    // the rejection must not resurrect the cell as failed
+    expect(cells.value[5]).toBeUndefined()
+    stop()
+  })
 })

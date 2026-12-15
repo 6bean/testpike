@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DocumentImageLinkLedgerTest {
 
     private static final String FLOOR_KEY = "doc.image.match.queue-floor";
+    private static final String RESCAN_CAP_KEY = "doc.image.rescan-attempt-cap";
 
     @Autowired
     private com.sixbean.testpike.core.support.DocumentImageLedgerRig rig;
@@ -585,6 +586,62 @@ class DocumentImageLinkLedgerTest {
 
         // a non-positive cap reads as an honest zero, never a whole-ledger scan
         assertEquals(0, linkService.listRescanCandidateDocs(0).size());
+    }
+
+    @Test
+    void rescanAttemptCapDropsExhaustedPicturesFromBothDoors() throws Exception {
+        Object[] ctx = harvest();
+        long documentId = (long) ctx[0];
+        @SuppressWarnings("unchecked")
+        List<Long> assetIds = (List<Long>) ctx[1];
+        markDone(assetIds.get(0), null);
+        markDone(assetIds.get(1), null);
+        insertChunk(documentId, "CheckoutFlow", 1);
+        rig.setConfig(RESCAN_CAP_KEY, "2");
+
+        // one recorded sweep attempt walks the counter through the reporting door
+        linkService.recordRescanAttempts(List.of(assetIds.get(0)));
+        assertEquals(1, attemptsOf(assetIds.get(0)));
+
+        // below the cap the picture is still sweep work on both read doors
+        assertTrue(linkService.listRescanCandidateDocs(500).stream()
+                .anyMatch(row -> row.documentId() == documentId));
+        assertTrue(linkService.pendingSemanticTargets(documentId, 10).stream()
+                .anyMatch(target -> target.imageId() == assetIds.get(0)));
+
+        // at the cap it leaves both doors: a permanently refused picture must
+        // stop burning one embedding every sweep tick (the chronic-cost leak)
+        linkService.recordRescanAttempts(List.of(assetIds.get(0)));
+        assertEquals(2, attemptsOf(assetIds.get(0)));
+        assertTrue(linkService.pendingSemanticTargets(documentId, 10).stream()
+                .noneMatch(target -> target.imageId() == assetIds.get(0)),
+                "an exhausted picture is not served as a pending target");
+        assertTrue(linkService.listRescanCandidateDocs(500).stream()
+                .anyMatch(row -> row.documentId() == documentId),
+                "the sibling pending picture keeps its document swept");
+
+        // a pending-wide retry (the failed-document path) walks every still
+        // pending picture at once, and once all are exhausted the document
+        // leaves the candidate enumeration
+        linkService.recordRescanAttemptsForPending(documentId);
+        linkService.recordRescanAttemptsForPending(documentId);
+        assertEquals(2, attemptsOf(assetIds.get(1)));
+        assertFalse(linkService.listRescanCandidateDocs(500).stream()
+                .anyMatch(row -> row.documentId() == documentId),
+                "a fully exhausted document drops out of the sweep");
+
+        // the cap is a hot key: raising it returns the pictures without any redeploy
+        rig.setConfig(RESCAN_CAP_KEY, "9");
+        assertTrue(linkService.listRescanCandidateDocs(500).stream()
+                .anyMatch(row -> row.documentId() == documentId),
+                "a raised cap re-admits exhausted pictures immediately");
+    }
+
+    private int attemptsOf(long imageAssetId) {
+        Integer stored = jdbcTemplate.queryForObject(
+                "SELECT rescan_attempts FROM tp_document_image WHERE id = ?",
+                Integer.class, imageAssetId);
+        return stored == null ? -1 : stored;
     }
 
     @Test

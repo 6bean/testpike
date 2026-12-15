@@ -4,6 +4,7 @@ import com.sixbean.testpike.admin.aichat.api.dto.ChatFrameView;
 import com.sixbean.testpike.admin.aichat.api.dto.ChatInjectLanding;
 import com.sixbean.testpike.admin.aichat.api.dto.ChatInjectView;
 import com.sixbean.testpike.admin.aichat.app.component.StreamFrameRecorder;
+import com.sixbean.testpike.admin.aichat.app.component.StreamFrameWriter;
 import com.sixbean.testpike.admin.aichat.infrastructure.remote.client.CoreAiChatClient;
 import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
@@ -41,6 +42,8 @@ class ChatStreamBridgeTest {
         /** Frames of the run this pump opened, delivered regardless of sealing. */
         final List<ChatFrameView> sealedRunFrames = new ArrayList<>();
         final Map<String, Integer> configs = new HashMap<>();
+        /** Fallback literals the bridge passed per key: pins the shipped-default contract. */
+        final Map<String, Integer> defaultsUsed = new HashMap<>();
         int replayCalls;
         int startRunCalls;
         int sealedProbes;
@@ -194,10 +197,16 @@ class ChatStreamBridgeTest {
             throw new UnsupportedOperationException("abort is not exercised by the pump spectra");
         }
 
+        /** Unsealed streaming turn reported by the core active-turn door; null = none. */
+        com.sixbean.testpike.admin.aichat.api.dto.ChatMessageView activeTurn;
+        /** How often the pump consulted the active-turn door (liveness adoption). */
+        int activeProbes;
+
         @Override
         public com.sixbean.testpike.admin.aichat.api.dto.ChatMessageView activeMessage(
                 long sessionId, long userId) {
-            throw new UnsupportedOperationException("active turn door is not exercised by the pump spectra");
+            activeProbes++;
+            return activeTurn;
         }
 
         @Override
@@ -231,6 +240,7 @@ class ChatStreamBridgeTest {
 
         @Override
         public int readConfigInt(String key, int defaultValue) {
+            defaultsUsed.put(key, defaultValue);
             return configs.getOrDefault(key, defaultValue);
         }
 
@@ -645,5 +655,175 @@ class ChatStreamBridgeTest {
 
         assertEquals(List.of("state", "error"), writer.frameTypes);
         assertTrue(writer.completed);
+    }
+
+    /** Turn the core active-turn door reports while a round is still open. */
+    private static com.sixbean.testpike.admin.aichat.api.dto.ChatMessageView streamingTurn(
+            long messageId) {
+        return new com.sixbean.testpike.admin.aichat.api.dto.ChatMessageView(messageId, 7L,
+                "assistant", "", null, "streaming", null, null, 0, 0,
+                null, null, null, List.of(), null, false);
+    }
+
+    @Test
+    void silentRoundWithRunStillOpenKeepsWaitingInsteadOfAFalseTerminal() {
+        // Raw-wire evidence: a multi-round tool answer stayed silent past the idle
+        // window while the run kept journaling (false terminal at t+103s, then 3870
+        // further frames and done). The overrun must consult the core active-turn
+        // door first: an open turn keeps waiting inside the hot turn-grace budget
+        // instead of injecting the ask-again terminal.
+        FakeClient client = new FakeClient();
+        client.configs.put("ai.chat.first-frame-budget-seconds", 100);
+        client.configs.put("ai.chat.stream-idle-timeout-seconds", 1);
+        client.configs.put("ai.chat.stream-idle-turn-grace-seconds", 120);
+        client.activeTurn = streamingTurn(9L);
+        client.arrivals.add(List.of(frame(1, "state", "{}")));
+        for (int i = 0; i < 200; i++) {
+            client.arrivals.add(List.of());
+        }
+        client.arrivals.add(List.of(frame(2, "done", "{}")));
+        StreamFrameRecorder writer = new StreamFrameRecorder();
+
+        long started = System.currentTimeMillis();
+        bridge(client).stream(7L, 3L, "hi", null, null, null, writer, false, null);
+        long elapsed = System.currentTimeMillis() - started;
+
+        assertEquals(List.of("state", "done"), writer.frameTypes,
+                "a live but silent round must keep the stream open until the ledger closes it");
+        assertTrue(client.activeProbes >= 1, "the idle overrun must probe the core active-turn door");
+        assertTrue(elapsed > 1_000, "the pump waited through at least one idle window: " + elapsed);
+        assertTrue(writer.completed);
+    }
+
+    @Test
+    void idleOverrunWithNoLiveRoundStillEndsWithHonestTerminal() {
+        // The other half of the two-state contract: a sealed/dead run must keep the
+        // honest idle terminal — the fix never turns the timeout into an endless wait.
+        FakeClient client = new FakeClient();
+        client.configs.put("ai.chat.first-frame-budget-seconds", 100);
+        client.configs.put("ai.chat.stream-idle-timeout-seconds", 1);
+        client.arrivals.add(List.of(frame(1, "state", "{}")));
+        for (int i = 0; i < 80; i++) {
+            client.arrivals.add(List.of());
+        }
+        StreamFrameRecorder writer = new StreamFrameRecorder();
+
+        long started = System.currentTimeMillis();
+        bridge(client).stream(7L, 3L, "hi", null, null, null, writer, false, null);
+        long elapsed = System.currentTimeMillis() - started;
+
+        assertEquals(List.of("state", "error"), writer.frameTypes,
+                "no live turn on the core door means the idle terminal stays");
+        assertTrue(client.activeProbes >= 1, "the dead-run verdict comes from the core door, not from silence alone");
+        assertTrue(elapsed < 6_000, "terminal fires at the idle second count: elapsed=" + elapsed);
+        assertTrue(writer.completed);
+    }
+
+    @Test
+    void openRunPastTheTurnGraceEndsWithAnHonestGraceTerminal() {
+        // The keep-waiting branch is bounded: when the door keeps reporting an open
+        // turn beyond the grace budget, the pump closes honestly and the reason
+        // names the grace it used up.
+        FakeClient client = new FakeClient();
+        client.configs.put("ai.chat.first-frame-budget-seconds", 100);
+        client.configs.put("ai.chat.stream-idle-timeout-seconds", 1);
+        client.configs.put("ai.chat.stream-idle-turn-grace-seconds", 1);
+        client.activeTurn = streamingTurn(9L);
+        StreamFrameRecorder writer = new StreamFrameRecorder();
+
+        long started = System.currentTimeMillis();
+        bridge(client).stream(7L, 3L, "hi", null, null, null, writer, false, null);
+        long elapsed = System.currentTimeMillis() - started;
+
+        assertEquals(List.of("error"), writer.frameTypes);
+        assertTrue(writer.payloads.get(0) != null && writer.payloads.get(0).contains("grace"),
+                "the closing frame names the exhausted turn-grace budget: " + writer.payloads.get(0));
+        assertTrue(elapsed < 8_000, "grace exhaustion is bounded: elapsed=" + elapsed);
+        assertTrue(writer.completed);
+    }
+
+    @Test
+    void resumePumpAdoptsTheRunIdentityFromTheActiveTurnDoor() {
+        // The resume pump opened with runMessageId=0, so the sealed-block probe never
+        // ran on that side: a run sealed while the client was away stayed invisible
+        // to the resume pump and degraded into a false idle terminal. The reconnect
+        // must adopt the live turn's message id from the same core door steering
+        // uses, then deliver that run's sealed block whole.
+        FakeClient client = new FakeClient();
+        client.configs.put("ai.chat.stream-idle-timeout-seconds", 2);
+        client.activeTurn = streamingTurn(9L);
+        client.sealedRunFrames.add(frame(5, "done", "{\"usage\":{\"tokens\":2}}"));
+        StreamFrameRecorder writer = new StreamFrameRecorder();
+
+        long started = System.currentTimeMillis();
+        bridge(client).stream(7L, 3L, null, null, null, 2L, writer, false, null);
+        long elapsed = System.currentTimeMillis() - started;
+
+        assertEquals(List.of("done"), writer.frameTypes,
+                "the resume pump must see the sealed block of the run it re-attached to");
+        assertTrue(client.sealedProbes >= 1, "adopting the id revives the run-block probe on the resume side");
+        assertTrue(elapsed < 6_000, "sealed delivery lands within the idle window: elapsed=" + elapsed);
+        assertTrue(writer.completed);
+    }
+
+    /** Writer that reports the client gone on the first check: the pump resolves its
+     * per-stream settings and exits immediately, so the fallback literals recorded by
+     * the fake are the ones a keyless read would use. */
+    private static final class AbortingWriter implements StreamFrameWriter {
+        @Override
+        public void write(String frameType, long seq, String payload, String metaJson) {
+        }
+
+        @Override
+        public void writeHeartbeat() {
+        }
+
+        @Override
+        public void complete() {
+        }
+
+        @Override
+        public boolean isAborted() {
+            return true;
+        }
+    }
+
+    @Test
+    void transportBudgetFallbacksMatchTheSeedDefaults() {
+        FakeClient client = new FakeClient();
+        client.arrivals.add(List.of());
+
+        bridge(client).stream(7L, 3L, "hi", null, null, null, new AbortingWriter(), false, null);
+
+        // Measured provider time-to-first-token sits at 13s on this deployment, so a
+        // fallback below it would fabricate timeouts the frame ledger disproves.
+        assertEquals(30, client.defaultsUsed.get("ai.chat.first-frame-budget-seconds"),
+                "first-frame fallback must equal the seed default 30");
+        assertEquals(60, client.defaultsUsed.get("ai.chat.stream-idle-timeout-seconds"),
+                "idle fallback must equal the seed default 60");
+        assertEquals(10, client.defaultsUsed.get("ai.chat.heartbeat-seconds"),
+                "heartbeat fallback must equal the seed default 10");
+        assertEquals(600, client.defaultsUsed.get("ai.chat.stream-idle-turn-grace-seconds"),
+                "turn-grace fallback must equal the seed default 600");
+    }
+
+    @Test
+    void budgetKeyHotChangeIsResolvedByTheNextStream() {
+        FakeClient client = new FakeClient();
+        client.configs.put("ai.chat.first-frame-budget-seconds", 1);
+        client.configs.put("ai.chat.stream-idle-timeout-seconds", 100);
+        for (int i = 0; i < 160; i++) {
+            client.arrivals.add(List.of());
+        }
+        StreamFrameRecorder first = new StreamFrameRecorder();
+        bridge(client).stream(7L, 3L, "hi", null, null, null, first, false, null);
+        assertTrue(first.payloads.get(0) != null && first.payloads.get(0).contains("within 1 seconds"),
+                "the closing frame names the budget value this stream resolved");
+
+        client.configs.put("ai.chat.first-frame-budget-seconds", 2);
+        StreamFrameRecorder second = new StreamFrameRecorder();
+        bridge(client).stream(7L, 3L, "hi", null, null, null, second, false, null);
+        assertTrue(second.payloads.get(0) != null && second.payloads.get(0).contains("within 2 seconds"),
+                "a hot-updated key must reach the next stream, not the one already open");
     }
 }

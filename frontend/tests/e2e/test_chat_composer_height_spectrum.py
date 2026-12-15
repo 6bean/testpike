@@ -19,6 +19,8 @@ the shared conftest collectors.
 import base64
 
 import pytest
+from playwright.sync_api import expect
+
 from chat_spectrum_support import (
     BASE_URL,
     DOCK,
@@ -28,9 +30,7 @@ from chat_spectrum_support import (
     purge_project,
     seed_project,
 )
-from playwright.sync_api import expect
-
-from conftest import MOUNT_BUDGET_MS, click_after_mount
+from conftest import MOUNT_BUDGET_MS, click_after_mount, wait_box_at_rest
 
 pytestmark = [pytest.mark.timeout(300)]
 
@@ -55,6 +55,10 @@ def _open_dock(page, url):
     expect(page.locator(FAB)).to_be_visible(timeout=15000)
     click_after_mount(page.locator(FAB))
     expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    # The drawer enters through a ~300ms slide: measure only the resting box,
+    # otherwise strip coordinates are taken mid-animation (off-viewport at
+    # 1600px) and the pointer sequence lands on nothing (r2315 probe).
+    wait_box_at_rest(page, STRIP)
 
 
 def _rows(page):
@@ -111,6 +115,8 @@ def test_composer_drag_height_memory_reload_bidirectional(page, collectors, api_
         expect(page.locator(FAB)).to_be_visible(timeout=15000)
         page.locator(FAB).click()
         expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        # The drawer re-enters through the same slide: bind to the resting box.
+        wait_box_at_rest(page, STRIP)
         expect(page.locator(INPUT)).to_have_attribute(
             "rows", "10", timeout=MOUNT_BUDGET_MS)
 

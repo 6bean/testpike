@@ -56,7 +56,10 @@ public final class AiChatKeyRanges {
             // age before the compensating sweep purges the booked originals
             // (the inline terminal-state delete is the primary path; 1 keeps
             // the window tight, 1440 = a day covers long retry storms).
-            Map.entry("ai.chat.credential-grace-minutes", new int[]{1, 1440}));
+            Map.entry("ai.chat.credential-grace-minutes", new int[]{1, 1440}),
+            // Silence-round grace: how long the SSE pump keeps waiting on a round the
+            // active-turn door still reports open after the idle timeout fires.
+            Map.entry("ai.chat.stream-idle-turn-grace-seconds", new int[]{10, 3600}));
 
     /** Bool keys the group accepts only true/false for. */
     private static final Set<String> BOOL_KEYS = Set.of(

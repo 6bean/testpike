@@ -14,16 +14,25 @@ Idempotent (R28 kin): a PUT on an existing vhost is skipped entirely; the
 permissions PUT is a no-op replay when already granted. Credentials are read
 via demo_seed.env_val (env first, then project .env) and never echoed.
 
+Reconciling the vhost also pins its ack deadline: the broker closes any
+consumer channel whose delivery stays un-acked past the vhost policy
+consumer-timeout (reply-code 406), and a fresh broker ships 1,800,000 ms
+while an extraction or chat run legitimately exceeds it. The pin name and
+value come from the same scripts/chain_slot.py channel the slot recipe
+uses — a 2xx PUT alone never proves it, only the read-back does.
+
 the internal slot vhost recipe (dev window recipe) consumes this module;
 no second implementation of this logic may appear (R40).
 """
 import base64
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 DEFAULT_VHOST = "/"
 DEFAULT_MGMT_PORT = "15672"
@@ -31,6 +40,20 @@ WAIT_TRIES_ENV_KEY = "MQ_VHOST_WAIT_TRIES"
 WAIT_TRIES_DEFAULT = 30
 SLEEP_SECONDS_ENV_KEY = "MQ_VHOST_WAIT_SECONDS"
 SLEEP_SECONDS_DEFAULT = 2
+
+
+def _chain_slot_channel():
+    """Import the repository's single-source ack-deadline channel.
+
+    The policy name and the factory timeout live exactly once, in
+    scripts/chain_slot.py (the slot recipe consumes them there); the
+    installer only adapts its management-API transport to the same values
+    — no second literal here (reuse-first rule)."""
+    scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import chain_slot
+    return chain_slot
 
 
 def _env_val(key, default):
@@ -158,4 +181,61 @@ def ensure_vhost(transport=None, vhost=None, user=None, password=None,
                        % (user, vhost, status, mgmt_url)]
     notes.append("User \"%s\" configure/write/read permissions on vhost "
                  "\"%s\" confirmed" % (user, vhost))
+    pinned, pin_note = _pin_consumer_timeout(transport, vhost)
+    notes.append(pin_note)
+    if not pinned:
+        return False, notes
     return True, notes
+
+
+def _pin_consumer_timeout(transport, vhost):
+    """Set the ack-deadline policy on this vhost, proven by read-back.
+
+    Returns (ok, note). The value and policy name are read from the shared
+    channel (no local default). An already-matching policy replays with
+    zero writes; a PUT the read-back cannot see fails the step instead of
+    being claimed from the status code."""
+    channel = _chain_slot_channel()
+    policy = channel.POLICY_NAME
+    want = channel.consumer_timeout_ms()
+    base = "/api/policies/%s" % urllib.parse.quote(vhost, safe="")
+    resume = ("then re-run this command to resume from the failed step")
+    status, text = transport("GET", base)
+    if status == 200:
+        current = _policy_timeout(text, policy)
+        if current == want:
+            return True, ('MQ vhost "%s" ack deadline already pinned at %dms '
+                          "(policy %s, idempotent replay)" % (vhost, want, policy))
+    elif status != 404:
+        return False, ('RabbitMQ management API returned %s while reading the '
+                       'policies of vhost "%s" — the ack deadline could not be '
+                       'verified. Fix: open the Policies page for vhost "%s" '
+                       'in the management console and confirm a policy named '
+                       '"%s" applying to queues with definition '
+                       '{"consumer-timeout": %d}, %s'
+                       % (status, vhost, vhost, policy, want, resume))
+    transport("PUT", "%s/%s" % (base, urllib.parse.quote(policy, safe="")),
+              body={"pattern": ".*", "priority": 0, "apply-to": "queues",
+                    "definition": {"consumer-timeout": want}})
+    read_status, read_text = transport("GET", base)
+    if read_status == 200 and _policy_timeout(read_text, policy) == want:
+        return True, ('MQ vhost "%s" ack deadline pinned at %dms (policy %s, '
+                      "proven by read-back)" % (vhost, want, policy))
+    return False, ('Policy "%s" on vhost "%s" is not visible with value %d in '
+                   "the read-back after the management API accepted it — the "
+                   "ack deadline is not proven set. Fix: open the Policies "
+                   'page for vhost "%s", add policy "%s" applying to queues '
+                   'with definition {"consumer-timeout": %d}, %s'
+                   % (policy, vhost, want, vhost, policy, want, resume))
+
+
+def _policy_timeout(text, policy):
+    """consumer-timeout carried by one policy name, None when absent."""
+    try:
+        items = json.loads(text)
+    except ValueError:
+        return None
+    for item in items if isinstance(items, list) else []:
+        if item.get("name") == policy:
+            return (item.get("definition") or {}).get("consumer-timeout")
+    return None

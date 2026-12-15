@@ -122,11 +122,13 @@ def test_token_detail_edit_rotate_journey(logged_in, collectors):
     confirm = page.locator('.el-message-box:visible')
     expect(confirm).to_be_visible()
     expect(confirm).to_contain_text("作废旧明文")
+    # rotation must state the new plaintext is shown exactly once
+    expect(confirm).to_contain_text("显示一次")  # no-cjk-keep: Chinese UI text is the assertion target
     with page.expect_response(
         lambda r: r.url.rstrip("/").endswith(f"/api/v1/api-tokens/{tid}/rotate")
         and r.request.method == "POST" and r.status == 200
     ):
-        click_after_mount(confirm.get_by_role("button", name="轮换"))  # no-cjk-keep: Chinese UI text is the assertion target
+        click_after_mount(confirm.get_by_role("button", name="确认轮换"))  # no-cjk-keep: Chinese UI text is the assertion target
     plain2 = page.locator('[data-test="token-plaintext-dialog"]')
     expect(plain2).to_be_visible()
     expect(plain2).to_contain_text("Token 已轮换")

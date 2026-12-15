@@ -190,11 +190,22 @@ public class OpenAiCompatClient {
         } catch (java.util.concurrent.CancellationException e) {
             throw translateAccessError(cancelledExchange(e));
         } catch (RestClientResponseException e) {
-            throw new ServiceException("AI 供应商调用失败: " + extractProviderError(e.getResponseBodyAsString())
-                    + "（HTTP " + e.getStatusCode().value() + "）", BizErrorCode.AI_PROVIDER_ERROR);
+            int status = e.getStatusCode().value();
+            ServiceException failure = new ServiceException(
+                    "AI 供应商调用失败: " + extractProviderError(e.getResponseBodyAsString()) // no-cjk-keep: operator-facing refusal sentence
+                            + "（HTTP " + status + "）", BizErrorCode.AI_PROVIDER_ERROR); // no-cjk-keep: operator-facing refusal sentence
+            throw markDeterministicRejection(failure, status);
         } catch (Exception e) {
             throw new ServiceException("AI 供应商调用失败: " + e.getMessage(), BizErrorCode.AI_PROVIDER_ERROR);
         }
+    }
+
+    /** HTTP 4xx other than timeout/rate-limit is a deterministic rejection: retrying repeats the same answer. */
+    static ServiceException markDeterministicRejection(ServiceException failure, int status) {
+        if (status >= 400 && status < 500 && status != 408 && status != 429) {
+            failure.nonRetryable();
+        }
+        return failure;
     }
 
     /**
@@ -223,9 +234,9 @@ public class OpenAiCompatClient {
                         if (status >= 400) {
                             String errorBody = new String(clientResponse.getBody()
                                     .readAllBytes(), StandardCharsets.UTF_8);
-                            throw new ServiceException("AI 供应商调用失败: "
-                                    + extractProviderError(errorBody) + "（HTTP " + status + "）",
-                                    BizErrorCode.AI_PROVIDER_ERROR);
+                            throw markDeterministicRejection(new ServiceException("AI 供应商调用失败: " // no-cjk-keep: operator-facing refusal sentence
+                                    + extractProviderError(errorBody) + "（HTTP " + status + "）", // no-cjk-keep: operator-facing refusal sentence
+                                    BizErrorCode.AI_PROVIDER_ERROR), status);
                         }
                         return consumeStream(clientResponse.getBody(), onEvent, provider,
                                 streamRequest.model(), System.currentTimeMillis() - start);
@@ -316,7 +327,7 @@ public class OpenAiCompatClient {
             return new LlmProbeOutcome(headers, -1, System.currentTimeMillis() - start,
                     "vectors=" + parsed.embeddings().size() + " dim=" + dim
                             + " model=" + parsed.model(),
-                    parsed.totalTokens(), 0);
+                    parsed.totalTokens(), 0, dim);
         } catch (LlmProbeFailureException typed) {
             throw typed;
         } catch (RestClientResponseException e) {

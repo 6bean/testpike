@@ -327,10 +327,13 @@ public class DocumentImageLinkServiceImpl implements DocumentImageLinkService {
                         + " i.anchor_heading AS heading FROM tp_document_image i"
                         + " WHERE i.document_id = :doc AND i.transcribe_status = 'done'"
                         + " AND i.transcript_summary IS NOT NULL AND BTRIM(i.transcript_summary) <> ''"
+                        + " AND i.rescan_attempts < :attemptCap"
                         + " AND NOT EXISTS (SELECT 1 FROM tp_document_image_link l"
                         + "  WHERE l.image_id = i.id AND l.channel = 'semantic')"
                         + " ORDER BY i.para_index LIMIT :lim",
-                new MapSqlParameterSource().addValue("doc", documentId).addValue("lim", limit),
+                new MapSqlParameterSource().addValue("doc", documentId)
+                        .addValue("attemptCap", rescanAttemptCap())
+                        .addValue("lim", limit),
                 (rs, rowNum) -> new SemanticMatchTarget(
                         rs.getLong("image_id"), rs.getString("summary"), rs.getString("heading")));
     }
@@ -346,6 +349,7 @@ public class DocumentImageLinkServiceImpl implements DocumentImageLinkService {
                         + " FROM tp_document_image i JOIN tp_document d ON d.id = i.document_id"
                         + " WHERE i.transcribe_status = 'done'"
                         + " AND i.transcript_summary IS NOT NULL AND BTRIM(i.transcript_summary) <> ''"
+                        + " AND i.rescan_attempts < :attemptCap"
                         + " AND NOT EXISTS (SELECT 1 FROM tp_document_image_link l"
                         + "  WHERE l.image_id = i.id AND l.channel = 'semantic')"
                         // Own chapters serve the same-document pass; a picture
@@ -359,9 +363,52 @@ public class DocumentImageLinkServiceImpl implements DocumentImageLinkService {
                         + "   JOIN tp_document pd ON pd.id = pc.document_id"
                         + "   WHERE pd.project_id = d.project_id))"
                         + " ORDER BY i.document_id LIMIT :lim",
-                new MapSqlParameterSource().addValue("lim", limit),
+                new MapSqlParameterSource().addValue("attemptCap", rescanAttemptCap())
+                        .addValue("lim", limit),
                 (rs, rowNum) -> new com.sixbean.testpike.core.document.api.dto.ImageMatchRescanCandidate(
                         rs.getLong("document_id"), rs.getLong("project_id")));
+    }
+
+    /**
+     * Hot key for the bounded semantic-sweep retry: pictures at or above this
+     * many reported attempts leave both rescan read doors. A missing,
+     * unreadable or non-positive stored value falls back to the factory
+     * default — the sweep may widen or narrow, it can never be switched off
+     * through this door (the new-chunk re-link channel stays alive).
+     */
+    private static final String RESCAN_ATTEMPT_CAP_KEY = "doc.image.rescan-attempt-cap";
+    private static final int RESCAN_ATTEMPT_CAP_DEFAULT = 12;
+
+    private int rescanAttemptCap() {
+        return readPositiveIntConfig(RESCAN_ATTEMPT_CAP_KEY, RESCAN_ATTEMPT_CAP_DEFAULT);
+    }
+
+    /** One sweep attempt per listed picture (the rescan reporting door). */
+    @Override
+    public void recordRescanAttempts(List<Long> imageAssetIds) {
+        if (imageAssetIds == null || imageAssetIds.isEmpty()) {
+            return;
+        }
+        namedJdbc.update(
+                "UPDATE tp_document_image SET rescan_attempts = rescan_attempts + 1"
+                        + " WHERE id IN (:ids)",
+                new MapSqlParameterSource("ids", imageAssetIds));
+    }
+
+    /**
+     * One sweep attempt for every still-pending picture of a document whose
+     * sweep leg failed before per-picture accounting was possible, so a
+     * poison document cannot retry forever either.
+     */
+    @Override
+    public void recordRescanAttemptsForPending(long documentId) {
+        namedJdbc.update(
+                "UPDATE tp_document_image i SET rescan_attempts = i.rescan_attempts + 1"
+                        + " WHERE i.document_id = :doc AND i.transcribe_status = 'done'"
+                        + " AND i.transcript_summary IS NOT NULL AND BTRIM(i.transcript_summary) <> ''"
+                        + " AND NOT EXISTS (SELECT 1 FROM tp_document_image_link l"
+                        + "  WHERE l.image_id = i.id AND l.channel = 'semantic')",
+                new MapSqlParameterSource("doc", documentId));
     }
 
     /** Door guard: the asset must exist and belong to this document. */

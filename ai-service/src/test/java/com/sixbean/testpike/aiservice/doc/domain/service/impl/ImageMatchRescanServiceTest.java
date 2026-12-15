@@ -88,6 +88,25 @@ class ImageMatchRescanServiceTest {
     }
 
     @Test
+    void sweepReportsAttemptCountsPerImageAndRetryPerFailedDocument() {
+        when(coreGateway.listImageMatchRescanCandidates(50)).thenReturn(List.of(
+                Map.of("documentId", 11L, "projectId", 1L),
+                Map.of("documentId", 12L, "projectId", 2L)));
+        when(coreGateway.pendingImageMatchTargets(eq(11L), anyInt())).thenReturn(List.of(
+                target(101, "card A"), target(102, "card B")));
+        when(coreGateway.pendingImageMatchTargets(eq(12L), anyInt())).thenReturn(List.of(
+                target(201, "card C")));
+        when(matcher.matchAndBook(eq(11L), anyLong(), anyLong(), any()))
+                .thenThrow(new RuntimeException("retrieval down"));
+        when(matcher.matchAndBook(eq(12L), anyLong(), anyLong(), any()))
+                .thenReturn(Map.of("booked", 0, "belowFloor", 1, "alreadyBooked", 0, "rejected", 0));
+
+        service.rescanOnce(50);
+        verify(coreGateway).recordRescanAttemptsForPending(11L);
+        verify(coreGateway).recordRescanAttempts(List.of(201L));
+    }
+
+    @Test
     void schedulingSwitchLivesOnlyOnTheSchedulerNotOnTheBusinessBody() {
         assertFalse(hasConditional(ImageMatchRescanServiceImpl.class),
                 "the rescan body must stay injectable by every consumer");

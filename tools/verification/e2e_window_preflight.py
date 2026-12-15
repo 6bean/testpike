@@ -763,6 +763,64 @@ def check_ai_backlog():
                                 f"(soft limit {limit}: long-wait families queue behind them)")]
 
 
+_PENDING_NUM_RE = re.compile(r"^V(\d+)")
+
+
+def _pending_order(name):
+    m = _PENDING_NUM_RE.match(name)
+    return (int(m.group(1)) if m else -1, name)
+
+
+def grade_migration_pending(on_disk, applied):
+    """Pure diff of migration files on disk against the rows recorded in the ledger.
+
+    Split out from the connection so the selftest can plant both sides: a real
+    ledger lag cannot be manufactured inside a live database without running DDL.
+    """
+    pending = sorted(set(on_disk) - set(applied), key=_pending_order)
+    if not pending:
+        return "PASS", f"all {len(on_disk)} file(s) recorded in the ledger"
+    sample = ", ".join(pending[:4])
+    return ("WARN", f"{len(pending)} of {len(on_disk)} migration file(s) are on disk "
+                    f"but not in the ledger ({sample}{' ...' if len(pending) > 4 else ''}); "
+                    f"converge via installkit/upgrade_recipe.py migrate (disk-truth "
+                    f"channel) before specs that assert the upgrade anchor state run")
+
+
+def check_migration_pending(repo_root):
+    """Disk migrations that never reached the live database's ledger rows.
+
+    Context: migrations merged to main can land in the tree without ever being
+    applied to the long-lived database, so the ledger lags the disk and specs
+    that depend on the upgrade anchor state fail with a timeout that looks like
+    a product regression. This probe is read-only and WARN-only: naming the
+    delta is the preflight's job, while convergence belongs to the upgrade
+    recipe and must not run DDL while another evidence window holds the
+    database.
+    """
+    from pathlib import Path
+    try:
+        sys.path.insert(0, os.path.join(repo_root, "installkit"))
+        import migrate_apply  # single replay channel (R40)
+    except Exception as exc:
+        return [("WARN", "migration-ledger-pending",
+                 f"installkit/migrate_apply not importable "
+                 f"({type(exc).__name__}); check skipped")]
+    match = JDBC_RE.search(os.environ.get("DB_URL", ""))
+    if not match:
+        return [("WARN", "migration-ledger-pending", "no DB_URL in env; check skipped")]
+    db = match.group(3)
+    try:
+        on_disk = [p.name for p in migrate_apply.list_migrations(
+            Path(repo_root) / "db" / "migration")]
+        applied = migrate_apply._applied_names(db)
+    except Exception as exc:
+        return [("WARN", "migration-ledger-pending",
+                 f"{type(exc).__name__}: {str(exc)[:90]}; check skipped")]
+    level, detail = grade_migration_pending(on_disk, applied)
+    return [(level, "migration-ledger-pending", f"db={db} {detail}")]
+
+
 def check_strays(older_than_s=600):
     """Driver processes reparented to init: evidence of a session that never closed."""
     probe = subprocess.run(["ps", "-eo", "pid=,ppid=,etimes=,cmd="],
@@ -1150,6 +1208,7 @@ def run(args):
                                                              os.environ.get("TP_CHAIN_CWD"))),
         ("slot-baseline-drift", check_slot_baseline_drift),
         ("ai-queue", check_ai_backlog),
+        ("migration-ledger-pending", lambda: check_migration_pending(args.repo_root)),
         ("stray-drivers", lambda: check_strays(args.stray_age_s)),
         ("window-budget", lambda: check_budget(args, args.workers,
                                                args.eta_cap_s, args.default_timeout)),
@@ -1224,6 +1283,18 @@ def selftest():
             and "api:8082" in base_sp and "ai-service:18084" in base_sp), base_sp
     assert any(t.startswith("localhost:18084:") for t in base_ep), base_ep
     print("PROBE-TARGETS two-sided OK")
+
+    # Migration ledger pending probe: the WARN must name the planted lag with its
+    # file list, and must fall silent once the ledger covers the disk files.
+    lag_level, lag_detail = grade_migration_pending(
+        ["V1__a.sql", "V2__b.sql", "V931__c.sql"], {"V1__a.sql"})
+    assert lag_level == "WARN" and "2 of 3" in lag_detail \
+        and "V2__b.sql" in lag_detail and "V931__c.sql" in lag_detail, lag_detail
+    settled_level, settled_detail = grade_migration_pending(
+        ["V1__a.sql", "V2__b.sql"], {"V1__a.sql", "V2__b.sql", "V0__old.sql"})
+    assert settled_level == "PASS", settled_detail
+    assert grade_migration_pending([], set())[0] == "PASS"
+    print("MIGRATION-PENDING two-sided OK")
 
     def _Args(root, specs, nodes):
         return SimpleNamespace(repo_root=root, specs_root=specs, node_list=nodes)

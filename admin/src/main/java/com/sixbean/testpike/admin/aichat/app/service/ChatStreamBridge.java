@@ -4,6 +4,7 @@ import com.sixbean.testpike.admin.aichat.api.dto.ChatFrameView;
 import com.sixbean.testpike.admin.aichat.api.dto.ChatInjectLanding;
 import com.sixbean.testpike.admin.aichat.api.dto.ChatInjectView;
 import com.sixbean.testpike.admin.aichat.app.component.StreamFrameWriter;
+import com.sixbean.testpike.admin.aichat.api.dto.ChatMessageView;
 import com.sixbean.testpike.admin.aichat.infrastructure.remote.client.CoreAiChatClient;
 import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
@@ -85,20 +86,35 @@ public class ChatStreamBridge {
                        StreamFrameWriter writer, boolean systemManager,
                        String questionContext, List<ChatDocAttachment> docAttachments) {
         int heartbeatSeconds = coreClient.readConfigInt("ai.chat.heartbeat-seconds", 10);
-        int firstFrameBudgetSeconds = coreClient.readConfigInt("ai.chat.first-frame-budget-seconds", 5);
+        // Fallbacks equal the shipped seed defaults (V296/V505/V932/V933): a keyless read must
+        // never fall below the measured provider time-to-first-token (13s here), which is
+        // what fabricated budget timeouts the frame ledger disproved.
+        int firstFrameBudgetSeconds = coreClient.readConfigInt("ai.chat.first-frame-budget-seconds", 30);
         int idleTimeoutSeconds = coreClient.readConfigInt("ai.chat.stream-idle-timeout-seconds", 60);
+        // Bounded keep-waiting budget for a round the core door still reports open.
+        int turnGraceSeconds = coreClient.readConfigInt("ai.chat.stream-idle-turn-grace-seconds", 600);
         long pollMillis = 20L;
         long heartbeatMillis = Math.max(1, heartbeatSeconds) * 1000L;
         long budgetMillis = Math.max(1, firstFrameBudgetSeconds) * 1000L;
         long idleMillis = Math.max(1, idleTimeoutSeconds) * 1000L;
+        long graceMillis = Math.max(1, turnGraceSeconds) * 1000L;
 
         boolean resuming = resumeCursor != null;
         long cursor = resuming ? resumeCursor : 0L;
         // For a fresh run the assistant block id is the pump's safety net: even if
         // the worker seals the run before our first poll, those frames stay pulled.
-        long runMessageId = resuming ? 0L
-                : coreClient.startRun(sessionId, userId, prompt, refObjects, attachments,
-                        systemManager, questionContext, docAttachments);
+        // A reconnect crosses no run door, so it adopts the live turn's id from the
+        // core active-turn door instead of staying at 0 — with 0 the sealed-block
+        // probe is dead on that side, and a run that finishes while the client was
+        // away stays invisible behind a false idle terminal (raw-wire evidence).
+        long runMessageId;
+        if (resuming) {
+            ChatMessageView liveTurn = coreClient.activeMessage(sessionId, userId);
+            runMessageId = liveTurn != null ? liveTurn.id() : 0L;
+        } else {
+            runMessageId = coreClient.startRun(sessionId, userId, prompt, refObjects, attachments,
+                    systemManager, questionContext, docAttachments);
+        }
 
         long openedAt = System.currentTimeMillis();
         long lastActivityAt = openedAt;
@@ -106,6 +122,9 @@ public class ChatStreamBridge {
         boolean firstFrameSeen = resuming;
         // Sealed-block probe clock: start 0 so the very first empty pull probes at once.
         long lastSealedProbeAt = 0L;
+        // When the first idle overrun found the turn still open (0 = not seen yet);
+        // the grace budget is measured from this moment, not from stream open.
+        long openOverrunSince = 0L;
 
         while (!writer.isAborted()) {
             List<ChatFrameView> frames = coreClient.replay(sessionId, userId, cursor);
@@ -153,17 +172,44 @@ public class ChatStreamBridge {
                         continue;
                     }
                 }
-                if (idleOverrun || budgetOverrun) {
-                    if (idleOverrun) {
-                        injectTerminalError(writer, cursor + 1,
-                                "Timed out waiting for new content: no answer content arrived within "
-                                        + idleTimeoutSeconds
-                                        + " seconds after the last message - the model queue may be"
-                                        + " too long or this answer was interrupted. Ask the"
-                                        + " question again to retry.");
-                        return;
-                    }
-                    injectTerminalError(writer, cursor + 1,
+                if (idleOverrun) {
+            // Silence alone cannot convict a live run: a multi-round tool
+            // answer can go quiet for a whole idle window between rounds while
+            // the ledger keeps journaling (raw-wire: false terminal at t+103s,
+            // thousands of frames and done arrived after it). Ask the core
+            // active-turn door first — open keeps waiting inside the bounded,
+            // hot-readable grace budget; sealed/dead falls through to the
+            // honest terminal below.
+            ChatMessageView live = coreClient.activeMessage(sessionId, userId);
+            if (live != null) {
+                if (runMessageId <= 0) {
+                    runMessageId = live.id();
+                }
+                if (openOverrunSince == 0L) {
+                    openOverrunSince = now;
+                }
+                if (now - openOverrunSince < graceMillis) {
+                    lastActivityAt = now;
+                    continue;
+                }
+                injectTerminalError(writer, cursor + 1,
+                        "The answer is still running but this round produced nothing for"
+                                + " more than " + idleTimeoutSeconds + " idle seconds plus the"
+                                + " " + turnGraceSeconds
+                                + " second turn grace window - it may be stuck in a long"
+                                + " model queue. Ask the question again to retry.");
+                return;
+            }
+            injectTerminalError(writer, cursor + 1,
+                    "Timed out waiting for new content: no answer content arrived within "
+                            + idleTimeoutSeconds
+                            + " seconds after the last message - the model queue may be"
+                            + " too long or this answer was interrupted. Ask the"
+                            + " question again to retry.");
+            return;
+        }
+        if (budgetOverrun) {
+            injectTerminalError(writer, cursor + 1,
                             "Timed out waiting for the first response: no answer content arrived"
                                     + " within " + firstFrameBudgetSeconds
                                     + " seconds - the AI service may be busy or not running."

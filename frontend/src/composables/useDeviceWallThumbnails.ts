@@ -17,6 +17,15 @@
  * Hygiene: rounds are skipped while the tab is hidden (no background storm),
  * a slower-than-cadence round never overlaps, removed devices lose their
  * cells and stop being fetched, and unmount stops the loop.
+ *
+ * Delete-race discipline: a device removed through the wall UI is gone
+ * server-side before the roster reload lands, and a round that reads the
+ * gone id logs a real 404 + console error. suspend(id) therefore drops the
+ * cell, aborts the in-flight read and blocks further rounds even while the
+ * stale roster still lists the id; resume(id) releases the block (used when
+ * the delete is rejected and the device actually stays). An aborted read is
+ * a cancellation, never a failure: it must not mark the cell failed nor
+ * start the backoff streak.
  */
 import { onUnmounted, ref, type Ref } from 'vue'
 import { fetchDeviceThumbnail, type AppautoDeviceThumbnail } from '@/api/appauto'
@@ -31,7 +40,7 @@ export interface DeviceThumbnailCell {
 
 export interface DeviceThumbnailPollOptions {
   /** injectable fetch face (defaults to the api bridge) — test seam only */
-  fetch?: (deviceId: number) => Promise<AppautoDeviceThumbnail>
+  fetch?: (deviceId: number, signal?: AbortSignal) => Promise<AppautoDeviceThumbnail>
   /** max in-flight thumbnail reads per round (runBounded lanes) */
   limit?: number
   /** round cadence in ms */
@@ -51,6 +60,8 @@ export function useDeviceWallThumbnails(
   cells: Ref<Record<number, DeviceThumbnailCell>>
   start: () => void
   stop: () => void
+  suspend: (deviceId: number) => void
+  resume: (deviceId: number) => void
 } {
   const fetcher = options.fetch ?? fetchDeviceThumbnail
   const limit = options.limit ?? DEFAULT_LIMIT
@@ -60,6 +71,10 @@ export function useDeviceWallThumbnails(
   const cells = ref<Record<number, DeviceThumbnailCell>>({})
   const failStreak = new Map<number, number>()
   const retryFromRound = new Map<number, number>()
+  // ids blocked out of the rounds (delete confirmed / in flight server-side)
+  const suppressed = new Set<number>()
+  // one controller per in-flight read so suspend can cancel exactly its device
+  const controllers = new Map<number, AbortController>()
   let roundIndex = 0
   let timer: ReturnType<typeof setInterval> | null = null
   let inFlight = false
@@ -71,7 +86,7 @@ export function useDeviceWallThumbnails(
     inFlight = true
     const round = roundIndex++
     try {
-      const ids = getDeviceIds()
+      const ids = getDeviceIds().filter((id) => !suppressed.has(id))
       const live = new Set(ids)
       for (const key of Object.keys(cells.value)) {
         const id = Number(key)
@@ -85,17 +100,26 @@ export function useDeviceWallThumbnails(
       if (!due.length) return
       await runBounded(
         due.map((id) => async () => {
+          const controller = new AbortController()
+          controllers.set(id, controller)
           try {
-            const view = await fetcher(id)
+            const view = await fetcher(id, controller.signal)
+            // a success racing a suspend is stale — drop it silently
+            if (controller.signal.aborted) return
             failStreak.delete(id)
             retryFromRound.delete(id)
             cells.value[id] = { view, failed: false }
           } catch {
+            // cancellation is not a transport failure: no failed cell, no
+            // backoff streak — the device is simply out of the rounds now
+            if (controller.signal.aborted) return
             const streak = (failStreak.get(id) ?? 0) + 1
             failStreak.set(id, streak)
             const backoff = Math.min(2 ** (streak - 1), MAX_BACKOFF_ROUNDS)
             retryFromRound.set(id, round + 1 + backoff)
             cells.value[id] = { view: null, failed: true }
+          } finally {
+            controllers.delete(id)
           }
         }),
         limit,
@@ -103,6 +127,20 @@ export function useDeviceWallThumbnails(
     } finally {
       inFlight = false
     }
+  }
+
+  /** drop the cell, cancel its in-flight read, block later rounds for it */
+  function suspend(deviceId: number): void {
+    suppressed.add(deviceId)
+    delete cells.value[deviceId]
+    failStreak.delete(deviceId)
+    retryFromRound.delete(deviceId)
+    controllers.get(deviceId)?.abort()
+  }
+
+  /** release a suspend block so the device joins rounds again */
+  function resume(deviceId: number): void {
+    suppressed.delete(deviceId)
   }
 
   function start(): void {
@@ -122,5 +160,5 @@ export function useDeviceWallThumbnails(
 
   onUnmounted(stop)
 
-  return { cells, start, stop }
+  return { cells, start, stop, suspend, resume }
 }

@@ -6,13 +6,12 @@ the painted card background, every card in the grid row ends on the same
 bottom line, and a long favorite / recent ledger stays windowed behind an
 explicit expand door that names how many rows it is hiding.
 """
-from playwright.sync_api import expect
-
 from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
 )
+from playwright.sync_api import expect
 
 # Reads the foot line colour against the background actually painted behind it
 # (every translucent layer between the node and the root is blended in order),
@@ -167,21 +166,18 @@ def test_favorite_and_recent_ledgers_window_behind_named_doors(
             r = api_client.put(f"/favorites/case/{cid}")
             assert r.status_code == 200, r.text
 
-        # Seed the recent ledger through the module the panel itself reads, so
-        # the spec never hardcodes a storage key and recordVisit is exercised.
-        seeded = page.evaluate(
-            """async () => {
-              const mod = await import('/src/composables/useRecentVisits.ts');
-              for (let i = 1; i <= 9; i += 1) {
-                mod.recordVisit('case', 100000000 + i, 'Recent board entry ' + i);
-              }
-              return mod.getRecentVisits().length;
-            }"""
-        )
-        assert seeded == 9, f"recent ledger kept only {seeded} of 9 recorded visits"
-        # A same-URL goto is a fragment navigation the browser may swallow, and
-        # both panels only read their sources on mount — force a real reload.
-        page.reload(wait_until="domcontentloaded")
+        # Seed the recent ledger the way a user does: walk the real case
+        # detail pages, whose mounted view records each visit through the
+        # same module the panel reads. A bare '/src/...' dynamic import is
+        # not reachable through the mounted module graph (the server answers
+        # it with index.html, so the browser rejects the module fetch) and
+        # must never be used as a seeding probe.
+        for i, cid in enumerate(case_ids, start=1):
+            page.goto(f"{BASE_URL}/#/cases/{cid}", wait_until="domcontentloaded")
+            expect(page.locator('[data-test="detail-title"]')).to_contain_text(
+                f"Board window case {uniq}-{i}", timeout=MOUNT_BUDGET_MS
+            )
+        page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         expect(page.locator('[data-test="favorite-section"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         fav_rows = page.locator('[data-test="favorite-item"]')

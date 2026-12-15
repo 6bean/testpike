@@ -21,7 +21,10 @@ import java.util.List;
  * connect / first-delta / completion stage split; embedding drafts probe
  * /embeddings and report the vector shape; vision drafts ride the same chat
  * face carrying an inline tiny image content part (standard compatible
- * endpoint, never a vendor-private route). Failures come back as typed
+ * endpoint, never a vendor-private route). Embedding drafts carry the row's
+ * declared vector width: the trial sends it as {@code dimensions} (the exact
+ * production wire shape) and fails with the dim_mismatch token when the
+ * provider answers a different width. Failures come back as typed
  * tokens produced inside the outbound client (never parsed from text),
  * each one carrying the provider hint the front-end pairs with a localized
  * fix path (R63). The draft key only ever enters the Authorization header:
@@ -69,10 +72,25 @@ public class LlmProbeService {
                     : List.of(new ChatMessage("user", PROBE_TEXT));
             LlmProbeOutcome outcome = isEmbedding(draft.modelType())
                     ? client.probeEmbed(EmbeddingCompletionRequest.of(
-                            draft.modelName().trim(), List.of("probe")), draft.provider())
+                            draft.modelName().trim(), List.of("probe"),
+                            positiveOrNull(draft.embeddingDimension())), draft.provider())
                     : client.probeChat(new ChatCompletionRequest(draft.modelName().trim(),
                             chatMessages, 0.0, 64, null, null, null, null, null, null),
                             draft.provider());
+            if (isEmbedding(draft.modelType()) && draft.embeddingDimension() != null
+                    && draft.embeddingDimension() > 0
+                    && outcome.vectorDimension() != draft.embeddingDimension()) {
+                // Same wire shape as production (the declared width is sent), yet the
+                // provider answered a foreign width: ingest would fail the dimension
+                // guard, so the trial reports it instead of going green. Both numbers
+                // are named; the localized repair sentence carries the fix path (R63).
+                return new LlmProbeResult(false, LlmProbeFailureException.DIM_MISMATCH,
+                        "the endpoint returned " + outcome.vectorDimension()
+                                + "-dimensional vectors while the draft configures "
+                                + draft.embeddingDimension() + " (model="
+                                + draft.modelName().trim() + ")",
+                        null, null, null, null, 0, 0);
+            }
             return new LlmProbeResult(true, null, null,
                     outcome.headersMs() >= 0 ? outcome.headersMs() : null,
                     outcome.firstByteMs() >= 0 ? outcome.firstByteMs() : null,
@@ -109,6 +127,11 @@ public class LlmProbeService {
 
     private static boolean isEmbedding(String modelType) {
         return "embedding".equalsIgnoreCase(modelType == null ? "" : modelType.trim());
+    }
+
+    /** A declared width is a positive int; anything else reads as "not declared". */
+    private static Integer positiveOrNull(Integer dimension) {
+        return dimension == null || dimension <= 0 ? null : dimension;
     }
 
     private static boolean isVision(String modelType) {

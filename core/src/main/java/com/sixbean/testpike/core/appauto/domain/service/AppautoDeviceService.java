@@ -27,6 +27,16 @@ public interface AppautoDeviceService {
     
     int probeRemoteDevices();
 
+    /**
+     * Demote executor-mounted rows (adb_address is null) that the heartbeat
+     * stopped observing within the configured unseen window. Rows are kept in
+     * the table (only the health state decays), and user-registered rows
+     * without the auto-source label are never touched.
+     *
+     * @return number of rows demoted to UNKNOWN this pass
+     */
+    int decayStaleMountedDevices();
+
     
     void unquarantine(long id);
 

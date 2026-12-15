@@ -79,6 +79,14 @@ _BREAK_ARTIFACTS = re.compile(
 
 _ADMIN_PORT = 8081
 _LIVE_LOG = "/tmp/testpike-tick-live.log"
+# First answer-text budget on the LIVE chain (measured 2026-12-15 r2340
+# drill-down: stream POST 12:39:41 -> ChatRunConsumer 12:39:46 -> LLM route
+# 12:39:48 -> usage recorded 12:39:56, so the first answer delta cannot exist
+# earlier than ~10s after Enter). The old 5000ms window only ever passed when
+# the provider answered instantly; it gated every tear/resume scenario before
+# the transport was provably live. Aligned with the pinned server-side
+# first-frame budget (30s) plus dispatch headroom; hot-overridable.
+_LIVE_TEXT_BUDGET_MS = int(os.environ.get("TP_E2E_LIVE_TEXT_BUDGET_MS", "45000"))
 # (cmdline, env, cwd) of the admin JVM captured at tear time: the finally
 # guard can bring the shared service back even when the test failed midway.
 _ADMIN_SPEC: list = []
@@ -202,6 +210,84 @@ def _md_body(page, nth_last: int = 1):
         '[data-test="chat-msg-md"]')
 
 
+# Band-excluded answer text (drill-down verdict, 2026-12-15): the awaiting
+# band (typing dots + stage sentence, data-test=chat-awaiting) is nested
+# INSIDE chat-msg-md, so a plain to_contain_text(\S) gate passes on that
+# progress chrome before the first answer delta exists, and a snapshot taken
+# through it captured chrome instead of text. The band and the markdown
+# render are mutually exclusive in ChatPanel (same body, v-if / v-else-if),
+# so a non-empty band-excluded read can only be real answer text.
+_ANSWER_TEXT_JS = """(runningOnly) => {
+    const sel = runningOnly
+        ? '[data-test="chat-msg"][data-state="running"] [data-test="chat-msg-md"]'
+        : '[data-test="chat-msg"] [data-test="chat-msg-md"]';
+    const rows = document.querySelectorAll(sel);
+    if (!rows.length) return '';
+    const md = rows[rows.length - 1];
+    return md.querySelector('[data-test="chat-awaiting"]') ? '' : md.innerText;
+}"""
+
+
+def _md_answer_only_text(page, running_only: bool) -> str:
+    """Rendered text of the last assistant markdown body, awaiting band
+    excluded ('' while the band is what fills the body)."""
+    return page.evaluate(_ANSWER_TEXT_JS, running_only)
+
+
+def _wait_live_answer_text(page, timeout_ms: int, label: str):
+    """Wait until BAND-EXCLUDED answer text exists in the browser — either the
+    running row has received a real delta, or (fast-provider race) the answer
+    already sealed with text. Named hard fail on budget exhaustion: the tear
+    must land on a provably live transport, never on the pre-first-frame gap
+    filled by awaiting chrome."""
+    deadline = time.monotonic() + timeout_ms / 1000.0
+    while time.monotonic() < deadline:
+        text = _md_answer_only_text(page, True) or _md_answer_only_text(page, False)
+        if text.strip():
+            return text
+        page.wait_for_timeout(250)
+    pytest.fail(f"{label}: no band-excluded answer text within {timeout_ms}ms")
+
+
+_LAST_ASSISTANT_STATE_JS = """() => {
+    const rows = document.querySelectorAll('[data-test="chat-msg"]');
+    for (let i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].getAttribute('data-role') === 'assistant') {
+            return rows[i].getAttribute('data-state');
+        }
+    }
+    return null;
+}"""
+
+
+def _wait_turn_sealed(page, timeout_ms: int, label: str) -> None:
+    """Hard settle on the ROW STATE — not on the stop button.
+
+    The old gate watched chat-dock-stop disappear, but the button unmounts
+    the moment the transport dies: after a tear it was vacuously true, so
+    the final read grabbed the intermediate frame (band removed, replayed
+    text not yet rendered) and compared an empty body against the torn
+    prefix. ChatPanel keeps m.state as the authority (running -> sealed or
+    failed): a resumed turn must seal, and landing back on failed is a
+    contract break that gets named, never silently settled. A short grace
+    keeps the click-to-flip Vue tick from reading the stale pre-click
+    failed frame as terminal.
+    """
+    started = time.monotonic()
+    deadline = started + timeout_ms / 1000.0
+    while True:
+        state = page.evaluate(_LAST_ASSISTANT_STATE_JS)
+        if state == "sealed":
+            return
+        if state == "failed" and time.monotonic() - started > 5.0:
+            pytest.fail(f"{label}: the resumed turn landed back on the failed state")
+        if time.monotonic() >= deadline:
+            pytest.fail(
+                f"{label}: the resumed turn did not seal within {timeout_ms}ms "
+                f"(last state={state})")
+        page.wait_for_timeout(500)
+
+
 def test_mid_answer_reload_restores_resume_door_and_finishes_without_duplicates(
     page, collectors, api_client, uniq
 ):
@@ -263,11 +349,16 @@ def test_mid_answer_reload_restores_resume_door_and_finishes_without_duplicates(
             '[data-test="chat-msg-md"]')
         expect(answer).to_have_count(1, timeout=30000)
         expect(answer.locator(".md-empty")).to_have_count(0, timeout=120000)
-        expect(answer).to_contain_text(re.compile(r"\S"), timeout=5000)
+        # The bare \S gate also passes while ONLY the awaiting band is
+        # rendered (progress chrome nested in the same body) — the transport
+        # is provably live only once BAND-EXCLUDED answer text exists, so the
+        # tear lands on a real in-flight answer, never on the pre-first-frame
+        # gap (drill-down verdict, 2026-12-15).
+        torn_prefix = _normalize(_wait_live_answer_text(
+            page, _LIVE_TEXT_BUDGET_MS, "reload spectrum pre-tear live text"))
         assert events["stream"] == 1, f"one question = one stream, got {events['stream']}"
         assert_no_errors(collectors, "stream is live before the tear (reload spectrum)")
 
-        torn_prefix = _normalize(answer.inner_text())
         assert len(torn_prefix) > 0, "pre-tear prefix must be non-empty"
 
         n4, n5 = len(collectors["network_4xx"]), len(collectors["network_errors"])
@@ -321,8 +412,9 @@ def test_mid_answer_reload_restores_resume_door_and_finishes_without_duplicates(
         assert isinstance(cursor, int) and cursor >= 0, \
             f"resume carries a numeric resumeCursor, got {cursor!r}"
 
-        expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=300000)
-        final_text = _normalize(_md_body(page).inner_text())
+        _wait_turn_sealed(page, 300000, "reload-resume replay")
+        final_text = _normalize(_md_answer_only_text(page, False))
+        assert final_text, "the sealed replay must render answer text"
         assert final_text.startswith(torn_prefix), \
             ("the ledger replay after reload must CONTINUE the torn answer: "
              f"pre-tear prefix diverges from the replayed text\n"
@@ -337,7 +429,13 @@ def test_mid_answer_reload_restores_resume_door_and_finishes_without_duplicates(
         # no-op and the ledger fold would never actually be re-read).
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        reloaded_text = _normalize(_md_body(page).inner_text())
+        # Wait for the ledger fold to land (exactly one sealed assistant row)
+        # before comparing — reading the fold mid-flight grabbed an empty
+        # history frame.
+        expect(page.locator(
+            '[data-test="chat-msg"][data-role="assistant"][data-state="sealed"]')
+        ).to_have_count(1, timeout=30000)
+        reloaded_text = _normalize(_md_answer_only_text(page, False))
         assert reloaded_text == final_text, \
             (f"reload from the ledger must fold the SAME answer "
              f"(len live={len(final_text)} len reload={len(reloaded_text)})")
@@ -412,11 +510,13 @@ def test_stream_break_then_cursor_resume_replays_without_duplicates(
             '[data-test="chat-msg-md"]')
         expect(answer).to_have_count(1, timeout=30000)
         expect(answer.locator(".md-empty")).to_have_count(0, timeout=120000)
-        expect(answer).to_contain_text(re.compile(r"\S"), timeout=5000)
+        # Band-excluded live-text gate, same correction as the reload
+        # spectrum: the awaiting chrome must not count as a live answer.
+        prefix = _normalize(_wait_live_answer_text(
+            page, _LIVE_TEXT_BUDGET_MS, "resume spectrum pre-break live text"))
         assert events["stream"] == 1, f"one question = one stream, got {events['stream']}"
         assert_no_errors(collectors, "stream is live before the break")
 
-        prefix = _normalize(answer.inner_text())
         assert len(prefix) > 0, "pre-break prefix must be non-empty"
 
         # Snapshot collector baselines so the tear window is audited narrowly,
@@ -464,9 +564,12 @@ def test_stream_break_then_cursor_resume_replays_without_duplicates(
         assert isinstance(cursor, int) and cursor >= 1, \
             f"resume carries a cursor >= 1 in the body (Last-Event-ID semantics), got {cursor!r}"
 
-        # Settle: the replayed turn closes normally.
-        expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=300000)
-        final_text = _normalize(_md_body(page).inner_text())
+        # Settle on the row state (sealed), not on the stop button: after a
+        # transport tear the button vanishes immediately and the old gate was
+        # vacuously true while the replay was still landing.
+        _wait_turn_sealed(page, 300000, "cursor-resume replay")
+        final_text = _normalize(_md_answer_only_text(page, False))
+        assert final_text, "the sealed replay must render answer text"
         assert final_text.startswith(prefix), \
             ("cursor replay must CONTINUE the answer, not re-stream it: "
              f"pre-break prefix diverges from the final text\nprefix[:80]={prefix[:80]!r}\n"
@@ -481,7 +584,11 @@ def test_stream_break_then_cursor_resume_replays_without_duplicates(
         # would let this fold assertion pass against the untouched live DOM.
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        reloaded_text = _normalize(_md_body(page).inner_text())
+        # Ledger-fold wait, same shape as the reload spectrum's second read.
+        expect(page.locator(
+            '[data-test="chat-msg"][data-role="assistant"][data-state="sealed"]')
+        ).to_have_count(1, timeout=30000)
+        reloaded_text = _normalize(_md_answer_only_text(page, False))
         assert reloaded_text == final_text, \
             ("reload from the ledger must fold the SAME answer "
              f"(len live={len(final_text)} len reload={len(reloaded_text)}); "

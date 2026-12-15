@@ -8,6 +8,7 @@ import com.sixbean.testpike.common.mq.CaseIngestEventMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import com.sixbean.testpike.aiservice.gen.infrastructure.mq.AiMqConsumerPoolConfig;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -49,7 +50,8 @@ public class CaseIngestConsumer {
         this.kbGate = kbGate;
     }
 
-    @RabbitListener(queues = CaseIngestQueueConfig.QUEUE_NAME)
+    @RabbitListener(containerFactory = AiMqConsumerPoolConfig.BULK_FACTORY,
+            queues = CaseIngestQueueConfig.QUEUE_NAME)
     public void onMessage(CaseIngestEventMessage message) {
         if (message != null && message.requirementId() != null) {
             onRequirementEvent(message);

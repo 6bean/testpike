@@ -142,7 +142,7 @@ public class RetentionServiceImpl implements RetentionService {
 
     private long countExpiredSamples(LocalDateTime now, int days) {
         Long c = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM tp_training_sample WHERE created_at < ?",
+                "SELECT count(*) FROM tp_training_sample WHERE created_at < ?" + ORPHAN_REJECT_CLAUSE,
                 Long.class, cutoff(now, days));
         return c == null ? 0 : c;
     }
@@ -174,9 +174,23 @@ public class RetentionServiceImpl implements RetentionService {
     }
 
     private long cleanExpiredSamples(LocalDateTime now, int days) {
-        return jdbcTemplate.update("DELETE FROM tp_training_sample WHERE created_at < ?",
+        return jdbcTemplate.update("DELETE FROM tp_training_sample WHERE created_at < ?" + ORPHAN_REJECT_CLAUSE,
                 cutoff(now, days));
     }
+
+    /**
+     * R93-guarded orphan clause folded into the sample retention row (preview and run
+     * share this single predicate). tp_training_sample carries no FK, so a reject
+     * snapshot survives every hard-delete channel that bypasses the CasePurgeSupport
+     * cascade; without this clause such rows would linger past any retention window.
+     * Only reject snapshots whose case row is gone match: live-case samples (red line),
+     * other sample types and the case_id=0 sentinel stay, and still age out through
+     * the created_at window above.
+     */
+    private static final String ORPHAN_REJECT_CLAUSE =
+            " OR (case_id > 0 AND sample_type = '驳回'" // no-cjk-keep: business data value written by the review-reject flow, same family as the core sample domain type set
+                    + " AND NOT EXISTS (SELECT 1 FROM tp_test_case c"
+                    + " WHERE c.id = tp_training_sample.case_id))";
 
     // ── perf-run window (same predicate for preview and run; golden exempt) ──
 

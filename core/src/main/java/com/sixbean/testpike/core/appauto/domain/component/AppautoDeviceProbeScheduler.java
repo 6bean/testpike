@@ -34,6 +34,21 @@ public class AppautoDeviceProbeScheduler {
             log.warn("Periodic remote ADB device probe failed, auto retry next round: {}", e.getMessage());
             jobRunner.alert("appautoDeviceProbe", e);
         }
+        try {
+            decayStaleMountedOnce();
+        } catch (Exception e) {
+            log.warn("Mounted device decay pass failed, auto retry next round: {}", e.getMessage());
+            jobRunner.alert("appautoDeviceDecay", e);
+        }
+    }
+
+    /**
+     * Heartbeat reconciliation decay pass: demotes executor-mounted rows the
+     * heartbeat stopped observing back inside the unseen window, so an
+     * unplugged device cannot keep a GREEN profile forever between heartbeats.
+     */
+    public int decayStaleMountedOnce() {
+        return deviceService.decayStaleMountedDevices();
     }
 
     

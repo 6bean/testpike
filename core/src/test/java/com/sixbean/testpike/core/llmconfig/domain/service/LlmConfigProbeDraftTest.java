@@ -62,10 +62,12 @@ class LlmConfigProbeDraftTest {
         volatile String lastProvider;
         volatile String lastModelType;
         volatile int lastTimeoutSeconds;
+        volatile Integer lastEmbeddingDimension;
 
         @Override
         public LlmProbeReceipt runProbe(String baseUrl, String apiKey, String modelName,
-                                        String provider, String modelType, int timeoutSeconds) {
+                                        String provider, String modelType, int timeoutSeconds,
+                                        Integer embeddingDimension) {
             calls.incrementAndGet();
             lastBaseUrl = baseUrl;
             lastApiKey = apiKey;
@@ -73,6 +75,7 @@ class LlmConfigProbeDraftTest {
             lastProvider = provider;
             lastModelType = modelType;
             lastTimeoutSeconds = timeoutSeconds;
+            lastEmbeddingDimension = embeddingDimension;
             return new LlmProbeReceipt(true, null, null, 1L, 2L, 3L, "pong", 4, 5);
         }
     }
@@ -181,9 +184,37 @@ class LlmConfigProbeDraftTest {
                 null, null, LlmConfigInput.TYPE_EMBEDDING, 1536));
         llmConfigService.probeDraft(freshOperatorId(), new LlmProbeDraftInput(
                 null, "openai", "text-embedding-3-large", "sk-emb-002",
-                "https://api.openai.com/v1", LlmConfigInput.TYPE_EMBEDDING));
+                "https://api.openai.com/v1", LlmConfigInput.TYPE_EMBEDDING, 3072));
         assertEquals("embedding", probeClient.lastModelType);
+        assertEquals(3072, probeClient.lastEmbeddingDimension,
+                "the draft width must ride the probe leg (production wire shape)");
         assertEquals(info.modelType(), LlmConfigInput.TYPE_EMBEDDING);
+    }
+
+    @Test
+    void dimensionlessDraftForwardsNullWidth() {
+        // Bidirectional branch cover: a draft without a declared width keeps the
+        // pre-dimension wire (null forwarded, no invented default).
+        llmConfigService.probeDraft(freshOperatorId(), new LlmProbeDraftInput(
+                null, "openai", "text-embedding-v4", "sk-dim-fix-1",
+                "https://api.openai.com/v1", LlmConfigInput.TYPE_EMBEDDING));
+        assertNull(probeClient.lastEmbeddingDimension,
+                "absent width must stay absent, never default to a frozen number");
+    }
+
+    @Test
+    void dimensionOutsideRangeIsRefusedBeforeAnyPaidCall() {
+        int callsBefore = probeClient.calls.get();
+        for (int bad : new int[]{0, -5, 16001}) {
+            ServiceException refusal = assertThrows(ServiceException.class, () ->
+                    llmConfigService.probeDraft(freshOperatorId(), new LlmProbeDraftInput(
+                            null, "openai", "text-embedding-v4", "sk-dim-fix-1",
+                            "https://api.openai.com/v1", LlmConfigInput.TYPE_EMBEDDING, bad)));
+            assertTrue(refusal.getMessage().contains(String.valueOf(bad)),
+                    "refusal must name the offending width, got: " + refusal.getMessage());
+        }
+        assertEquals(callsBefore, probeClient.calls.get(),
+                "an out-of-range width must never burn a paid provider call");
     }
 
     @Test

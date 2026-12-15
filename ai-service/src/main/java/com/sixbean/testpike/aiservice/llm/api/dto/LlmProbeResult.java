@@ -9,7 +9,7 @@ package com.sixbean.testpike.aiservice.llm.api.dto;
  * @param ok               whether the provider answered the probe call
  * @param errorType        machine token: connect_refused / timeout / auth_failed / account_blocked /
  *                         model_not_found / rate_limited / provider_error /
- *                         invalid_config; null when ok
+ *                         invalid_config / dim_mismatch; null when ok
  * @param errorDetail      provider-side reason (status kept in the text);
  *                         never contains credentials
  * @param headersMs        elapsed until response headers (connect + first hop);

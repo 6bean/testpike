@@ -3,8 +3,15 @@ import json
 
 from playwright.sync_api import expect
 
+from conftest import (
+    BASE_URL,
+    assert_no_errors,
+    click_after_mount,
+    nav_to,
+    reload_boot_snapshot,
+    sql_query,
+)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
-from conftest import BASE_URL, assert_no_errors, nav_to, reload_boot_snapshot, sql_query, click_after_mount
 
 
 def _mk_project(api, uniq):
@@ -30,7 +37,6 @@ def _mk_case(api, pid, uniq, title):
 
 
 def _insert_sample(case_id, sample_type, payload, version):
-    pass
     body = json.dumps(payload, ensure_ascii=False).replace("'", "''")
     sql_query(
         "INSERT INTO tp_training_sample (case_id, sample_type, sample_json, source_version) "
@@ -47,8 +53,23 @@ def _purge(api, pid):
     api.delete(f"/projects/{pid}/purge?force=true")
 
 
+# Dead-window residue recipe: this spec's own samples are the only rows whose
+# payload carries a top-level "reason" or "diff" key, so the sweep below names
+# that fingerprint exclusively. Rows recorded by the review rejection flow
+# carry a "case" snapshot instead and belong to other suites —
+# never touched here (no baseline rows, no other suites' rows).
+_OWN_FAMILY_WHERE = ("NOT EXISTS (SELECT 1 FROM tp_test_case c"
+                     " WHERE c.id = tp_training_sample.case_id)"
+                     " AND (sample_json ? 'reason' OR sample_json ? 'diff')")
+
+
+def _sweep_own_family_residue():
+    """Delete orphan samples left by killed runs of this spec's earlier windows."""
+    sql_query(f"DELETE FROM tp_training_sample WHERE {_OWN_FAMILY_WHERE}")
+
+
 def test_d2_sample_ledger_view_filter_persist(logged_in, api_client, collectors, uniq):
-    pass
+    _sweep_own_family_residue()
     page = logged_in
     pid = _mk_project(api_client, uniq)
     c1 = _mk_case(api_client, pid, uniq, "样本来源用例")
@@ -113,6 +134,5 @@ def test_d2_sample_ledger_view_filter_persist(logged_in, api_client, collectors,
                       + ",".join(str(i) for i in sample_ids) + ")")
         _purge(api_client, pid)
         residue = sql_query(
-            "SELECT count(*) FROM tp_training_sample WHERE case_id NOT IN "
-            "(SELECT id FROM tp_test_case)")
-        assert int(residue) == 0, f"样本残留未清: {residue}"
+            "SELECT count(*) FROM tp_training_sample WHERE " + _OWN_FAMILY_WHERE)
+        assert int(residue) == 0, f"own-family sample residue not cleared: {residue}"

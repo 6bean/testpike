@@ -13,7 +13,18 @@ package com.sixbean.testpike.core.llmconfig.api.dto;
  * @param baseUrl    OpenAI-compatible endpoint including the /v1 path
  * @param modelType  1 = generation (chat face), 2 = embedding,
  *                   3 = vision (chat face with an inline image part); null = 1
+ * @param embeddingDimension draft vector width for the embedding face: forwarded
+ *                   to ai-service as the probe's declared dimensions, so the
+ *                   trial runs the production wire shape and a foreign returned
+ *                   width fails as dim_mismatch; null = report the default shape
  */
 public record LlmProbeDraftInput(Long configId, String provider, String modelName,
-                                 String apiKey, String baseUrl, Integer modelType) {
+                                 String apiKey, String baseUrl, Integer modelType,
+                                 Integer embeddingDimension) {
+
+    /** Pre-dimension shape: a draft without a declared width probes the default face. */
+    public LlmProbeDraftInput(Long configId, String provider, String modelName,
+                              String apiKey, String baseUrl, Integer modelType) {
+        this(configId, provider, modelName, apiKey, baseUrl, modelType, null);
+    }
 }

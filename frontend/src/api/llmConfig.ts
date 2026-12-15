@@ -134,6 +134,10 @@ export interface LlmProbeDraftPayload {
   apiKey?: string | null
   baseUrl?: string | null
   modelType?: number | null
+  /** Draft vector width (embedding rows): the trial sends it as the request
+   *  `dimensions` — same wire shape as production — and a foreign returned
+   *  width comes back as the `dim_mismatch` verdict. */
+  embeddingDimension?: number | null
 }
 
 /**

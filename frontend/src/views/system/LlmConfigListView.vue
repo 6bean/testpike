@@ -209,7 +209,14 @@
           <span class="hint-text hint-block">{{ t('llmConfig.hintFormName') }}</span>
         </el-form-item>
         <el-form-item :label="t('llmConfig.colProvider')" prop="provider">
-          <el-select v-model="form.provider" style="width: 100%" data-test="llm-provider-input">
+          <el-select
+            v-model="form.provider"
+            style="width: 100%"
+            filterable
+            allow-create
+            default-first-option
+            data-test="llm-provider-input"
+          >
             <el-option v-for="p in PROVIDERS" :key="p" :label="p" :value="p" />
           </el-select>
         </el-form-item>
@@ -441,7 +448,7 @@ import { useColumnConfig, type ColumnDef } from '@/composables/useColumnConfig'
 
 const { t } = useI18n()
 
-const PROVIDERS = ['openai', 'deepseek', 'qwen', 'dashscope-compatible', 'custom']
+const PROVIDERS = ['openai', 'deepseek', 'qwen', 'dashscope-compatible', 'volcengine-ark', 'custom']
 
 /**
  * Type-domain helper keys (rescore segment F): one sentence per model type so
@@ -462,6 +469,7 @@ const MODEL_PH_KEYS: Record<string, string> = {
   deepseek: 'llmConfig.modelNamePhDeepseek',
   qwen: 'llmConfig.modelNamePhQwen',
   'dashscope-compatible': 'llmConfig.modelNamePhDashscope',
+  'volcengine-ark': 'llmConfig.modelNamePhVolcengine',
   custom: 'llmConfig.modelNamePhCustom',
 }
 
@@ -810,6 +818,7 @@ const PROBE_REPAIR_KEYS: Record<string, string> = {
   rate_limited: 'repairRateLimited',
   provider_error: 'repairProviderError',
   invalid_config: 'repairInvalidConfig',
+  dim_mismatch: 'repairDimMismatch',
 }
 
 async function onProbe() {
@@ -824,6 +833,7 @@ async function onProbe() {
       apiKey: form.apiKey || null,
       baseUrl: form.baseUrl || null,
       modelType: form.modelType,
+      embeddingDimension: form.modelType === 2 ? form.embeddingDimension ?? null : null,
     })
   } catch (error) {
     // Transport-level failures never reach the core receipt shape; present

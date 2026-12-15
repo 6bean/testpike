@@ -13,6 +13,14 @@ public class ServiceException extends RuntimeException {
      */
     private RefusalKey refusalKey;
 
+    /**
+     * Retry eligibility carried on the exception itself: a deterministic
+     * provider rejection (HTTP 4xx other than 408/429) must fail fast instead
+     * of burning the retry budget on the same answer. Default true keeps every
+     * existing error on the historical retry path.
+     */
+    private boolean retryable = true;
+
     public ServiceException(String message) {
         this(message, null);
     }
@@ -51,6 +59,16 @@ public class ServiceException extends RuntimeException {
 
     public Integer getCode() {
         return code;
+    }
+
+    /** Mark this failure as deterministic (not worth retrying). */
+    public ServiceException nonRetryable() {
+        this.retryable = false;
+        return this;
+    }
+
+    public boolean retryable() {
+        return retryable;
     }
 
     public Object[] getArgs() {

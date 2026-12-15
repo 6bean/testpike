@@ -65,8 +65,8 @@ public class EmbeddingFallbackChain {
             try {
                 if (request.input().size() <= cap) {
                     // within-cap fast path = byte-identical to the pre-cap behavior
-                    EmbeddingCompletionRequest endpointRequest =
-                            EmbeddingCompletionRequest.of(endpoint.modelName(), request.input());
+                    EmbeddingCompletionRequest endpointRequest = EmbeddingCompletionRequest.of(
+                            endpoint.modelName(), request.input(), endpoint.dimension());
                     LlmEmbeddingResult result = retryPolicy.executeGeneric(() ->
                             factory.embedFor(endpointRequest, endpoint, timeoutResolver.resolve()));
                     dimensionGuard.check(result, endpoint.dimension());
@@ -81,8 +81,8 @@ public class EmbeddingFallbackChain {
                 int mergedTokens = 0;
                 long mergedLatency = 0L;
                 for (List<String> segment : ListPartition.of(request.input(), cap)) {
-                    EmbeddingCompletionRequest segmentRequest =
-                            EmbeddingCompletionRequest.of(endpoint.modelName(), segment);
+                    EmbeddingCompletionRequest segmentRequest = EmbeddingCompletionRequest.of(
+                            endpoint.modelName(), segment, endpoint.dimension());
                     LlmEmbeddingResult segmentResult = retryPolicy.executeGeneric(() ->
                             factory.embedFor(segmentRequest, endpoint, timeoutResolver.resolve()));
                     dimensionGuard.check(segmentResult, endpoint.dimension());

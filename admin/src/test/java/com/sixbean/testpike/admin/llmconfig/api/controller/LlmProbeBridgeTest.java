@@ -54,7 +54,7 @@ class LlmProbeBridgeTest {
                 120L, 850L, 2400L, "hello from the model", 7, 5);
         client.returnedProbeReceipt(receipt);
         LlmProbeDraftRequest draft = new LlmProbeDraftRequest(42L, "deepseek", "deepseek-chat",
-                "sk-draft-key", "https://api.deepseek.com/v1", 1);
+                "sk-draft-key", "https://api.deepseek.com/v1", 2, 1536);
 
         LlmProbeReceiptView answer = controller.probe(draft).getData();
 
@@ -68,15 +68,18 @@ class LlmProbeBridgeTest {
         assertEquals("sk-draft-key", sent.apiKey(),
                 "a dropped draft key probes the stored secret instead of what the user typed");
         assertEquals("https://api.deepseek.com/v1", sent.baseUrl());
-        assertEquals(1, sent.modelType(),
+        assertEquals(2, sent.modelType(),
                 "a dropped modelType probes the generation face when an embedding row was meant");
+        assertEquals(1536, sent.embeddingDimension(),
+                "a dropped width probes the provider default instead of the declared shape");
     }
 
     @Test
     void jsonFieldNamesMirrorTheCoreContract() throws Exception {
         JsonNode draftJson = mapper.valueToTree(
-                new LlmProbeDraftRequest(null, "openai", "gpt", null, "https://x/v1", 2));
-        assertEquals(List.of("configId", "provider", "modelName", "apiKey", "baseUrl", "modelType"),
+                new LlmProbeDraftRequest(null, "openai", "gpt", null, "https://x/v1", 2, null));
+        assertEquals(List.of("configId", "provider", "modelName", "apiKey", "baseUrl", "modelType",
+                        "embeddingDimension"),
                 namesOf(draftJson),
                 "the admin request shape must byte-match the core internal probe contract");
 
@@ -99,7 +102,7 @@ class LlmProbeBridgeTest {
         client.returnedProbeReceipt(refused);
 
         LlmProbeReceiptView answer = controller.probe(new LlmProbeDraftRequest(
-                null, "custom", "m", "k", "http://api.internal:9999/v1", 1)).getData();
+                null, "custom", "m", "k", "http://api.internal:9999/v1", 1, null)).getData();
 
         assertEquals("connect_refused", answer.errorType(),
                 "a lost errorType falls the dialog back to the generic repair sentence");

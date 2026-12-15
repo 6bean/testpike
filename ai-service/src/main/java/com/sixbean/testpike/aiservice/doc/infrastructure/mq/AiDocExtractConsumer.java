@@ -2,6 +2,7 @@ package com.sixbean.testpike.aiservice.doc.infrastructure.mq;
 
 import com.sixbean.testpike.aiservice.doc.domain.service.DocExtractService;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
+import com.sixbean.testpike.common.exception.EntityGoneSignals;
 import com.sixbean.testpike.common.idempotent.ConsumeOutcome;
 import com.sixbean.testpike.common.idempotent.ExtractDedupKeys;
 import com.sixbean.testpike.common.idempotent.MqIdempotentConsumeSupport;
@@ -10,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.ImmediateRequeueAmqpException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import com.sixbean.testpike.aiservice.gen.infrastructure.mq.AiMqConsumerPoolConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.retry.context.RetryContextSupport;
 import org.springframework.retry.support.RetrySynchronizationManager;
@@ -98,13 +100,26 @@ public class AiDocExtractConsumer {
         this.maxAttempts = maxAttempts;
     }
 
-    @RabbitListener(queues = AiDocExtractQueueConfig.QUEUE_NAME)
+    @RabbitListener(containerFactory = AiMqConsumerPoolConfig.BULK_FACTORY,
+            queues = AiDocExtractQueueConfig.QUEUE_NAME)
     public void onMessage(AiDocExtractMessage message) {
         // dimensionHint logged end-to-end: proves the whitelist-validated value
         // survived core -> MQ -> ai-service without being dropped in transit.
         log.info("F2 extraction task consumed documentId={} projectId={} modelHint={} dimensionHint={}",
                 message.documentId(), message.projectId(), message.modelHint(),
                 message.dimensionHint());
+        // Entry fail-fast: a delivery whose document was already deleted used to
+        // run the whole heavy pipeline (bucket-reuse recalc over hundreds of rows
+        // included) and only then surface the entity-gone signal, holding the
+        // delivery un-acked past the broker consumer_timeout until the channel
+        // closed 406 and redelivered. Proven-gone now acks + audits up front.
+        if (documentProvenGone(message.documentId())) {
+            log.info("F2 extraction target document already deleted -> ack + skip audit before any heavy work documentId={}",
+                    message.documentId());
+            coreGateway.writeEntityGoneSkip(ExtractDedupKeys.lockKeyPrefix(message.documentId()),
+                    message.projectId(), message.operatorId(), goneAuditBody(message));
+            return;
+        }
         // ①: key grammar from ExtractDedupKeys (core probe and this
         // consumer share the single source — no second spelling of the layout)
         String dedupKey = ExtractDedupKeys.dedupKey(message.documentId(), message.extractToken());
@@ -162,11 +177,32 @@ public class AiDocExtractConsumer {
         // noise reduction: target document already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
             log.info("F2 extraction entity deleted, skipped quietly documentId={}", message.documentId());
-            Map<String, Object> before = new LinkedHashMap<>();
-            before.put("documentId", message.documentId());
-            before.put("extractToken", message.extractToken());
             coreGateway.writeEntityGoneSkip(ExtractDedupKeys.lockKeyPrefix(message.documentId()),
-                    message.projectId(), message.operatorId(), before);
+                    message.projectId(), message.operatorId(), goneAuditBody(message));
+        }
+    }
+
+    /** Skip-audit payload shared by the entry fail-fast and the in-body entity-gone outcome. */
+    private static Map<String, Object> goneAuditBody(AiDocExtractMessage message) {
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("documentId", message.documentId());
+        before.put("extractToken", message.extractToken());
+        return before;
+    }
+
+    /**
+     * Entry existence probe over the existing core document door (GET
+     * /internal/documents/{id} via CoreGateway — no second existence endpoint).
+     * Only a structured not-found refusal proves deletion; any other probe
+     * failure (outage, timeout, unexpected shape) falls through to the legacy
+     * path so a core hiccup can never silently drop queued extraction work.
+     */
+    boolean documentProvenGone(long documentId) {
+        try {
+            coreGateway.getDocument(documentId);
+            return false;
+        } catch (Exception probeFailure) {
+            return EntityGoneSignals.matches(probeFailure);
         }
     }
 

@@ -299,12 +299,18 @@ describe('llm config dialog wording segment F', () => {
     expect(dialog).toContain(':placeholder="t(modelPhByProvider)"')
     const declared = viewSrc.match(/const PROVIDERS = \[([^\]]+)\]/)?.[1] ?? ''
     const providers = [...declared.matchAll(/'([^']+)'/g)].map((m) => m[1])
-    expect(providers.length).toBe(5)
+    // Derived shape guards, no literal count (a frozen number rots on every
+    // vendor added to the suggestions).
+    expect(new Set(providers).size, 'provider suggestions must not duplicate').toBe(providers.length)
+    for (const must of ['openai', 'dashscope-compatible', 'volcengine-ark', 'custom']) {
+      expect(providers, `suggestion list must cover ${must}`).toContain(must)
+    }
     const mapBody = viewSrc.match(/const MODEL_PH_KEYS[^=]+=\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
     const mapKeys = [...mapBody.matchAll(/^\s*'?([\w-]+)'?\s*:/gm)].map((m) => m[1])
     expect(mapKeys.sort()).toEqual([...providers].sort())
     expect(script).toContain('const modelPhByProvider = computed')
-    for (const key of ['modelNamePhOpenai', 'modelNamePhDeepseek', 'modelNamePhQwen', 'modelNamePhDashscope', 'modelNamePhCustom']) {
+    for (const key of ['modelNamePhOpenai', 'modelNamePhDeepseek', 'modelNamePhQwen',
+      'modelNamePhDashscope', 'modelNamePhVolcengine', 'modelNamePhCustom']) {
       expect(zhSrc, `zh ${key}`).toContain(`${key}:`)
       expect(enSrc, `en ${key}`).toContain(`${key}:`)
     }
@@ -318,5 +324,37 @@ describe('llm config dialog wording segment F', () => {
     expect(zhOpenai).not.toContain('deepseek')
     expect(zhDeepseek).toContain('deepseek')
     expect(zhDeepseek).not.toContain('gpt')
+  })
+})
+
+describe('embedding probe dimension contract (dim-probe slice)', () => {
+  it('probe draft forwards the declared vector width', () => {
+    const probeAt = viewSrc.indexOf('async function onProbe')
+    expect(probeAt).toBeGreaterThan(-1)
+    const probeBlock = viewSrc.slice(probeAt, viewSrc.indexOf('function probeRepairText'))
+    expect(probeBlock).toContain(
+      'embeddingDimension: form.modelType === 2 ? form.embeddingDimension ?? null : null')
+  })
+
+  it('every probe error token maps to a repair key defined in both locales', () => {
+    const mapAt = viewSrc.indexOf('const PROBE_REPAIR_KEYS')
+    expect(mapAt).toBeGreaterThan(-1)
+    const mapBlock = viewSrc.slice(mapAt, viewSrc.indexOf('\n}', mapAt))
+    for (const token of ['connect_refused', 'timeout', 'auth_failed', 'account_blocked',
+      'model_not_found', 'rate_limited', 'provider_error', 'invalid_config', 'dim_mismatch']) {
+      expect(mapBlock, `token ${token} must map to a repair key`).toContain(`${token}: '`)
+    }
+    const keys = [...mapBlock.matchAll(/:\s*'([^']+)'/g)].map((m) => m[1])
+    expect(keys.length).toBeGreaterThanOrEqual(9)
+    for (const key of keys) {
+      expect(zhSrc, `zh repair key ${key}`).toContain(`${key}: '`)
+      expect(enSrc, `en repair key ${key}`).toContain(`${key}: '`)
+    }
+  })
+
+  it('provider select is editable so mainstream vendors need no code release', () => {
+    expect(viewSrc).toMatch(/filterable[\s\S]{0,120}llm-provider-input/)
+    expect(viewSrc).toMatch(/allow-create[\s\S]{0,120}llm-provider-input/)
+    expect(viewSrc).toContain("'volcengine-ark'")
   })
 })

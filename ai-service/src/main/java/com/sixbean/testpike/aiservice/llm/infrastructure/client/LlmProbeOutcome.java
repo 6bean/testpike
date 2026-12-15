@@ -10,7 +10,16 @@ package com.sixbean.testpike.aiservice.llm.infrastructure.client;
  * @param sample           reply text or vector-shape summary (untruncated here)
  * @param promptTokens     usage reported by the provider
  * @param completionTokens usage reported by the provider
+ * @param vectorDimension  embedding face: the width the provider actually returned;
+ *                         -1 on faces that have no vector shape (chat/vision)
  */
 public record LlmProbeOutcome(long headersMs, long firstByteMs, long completeMs,
-                              String sample, int promptTokens, int completionTokens) {
+                              String sample, int promptTokens, int completionTokens,
+                              int vectorDimension) {
+
+    /** Pre-dimension shape for faces without a vector readout. */
+    public LlmProbeOutcome(long headersMs, long firstByteMs, long completeMs,
+                           String sample, int promptTokens, int completionTokens) {
+        this(headersMs, firstByteMs, completeMs, sample, promptTokens, completionTokens, -1);
+    }
 }

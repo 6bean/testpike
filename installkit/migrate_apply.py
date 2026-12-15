@@ -399,6 +399,53 @@ def converge_vector_dimension(db: str) -> dict:
     return result
 
 
+def default_embedding_row_width(db: str) -> int | None:
+    """The vector width the live default embedding model row declares.
+
+    Reads the model catalogue the user actually configured (System settings ->
+    Model catalogue, active default row of model_type 2). None = unreadable
+    (table absent on a minimal database, or no active default row): the
+    cross-check below treats that as unknown and stays silent, the migration
+    itself never fails on an advisory read."""
+    try:
+        out = _run_sql(
+            db,
+            "SELECT embedding_dimension FROM tp_llm_config "
+            "WHERE model_type = 2 AND is_default = 1 AND status = 1 "
+            "ORDER BY id LIMIT 1")
+    except RuntimeError:
+        return None
+    if not out:
+        return None
+    try:
+        return int(out)
+    except ValueError:
+        return None
+
+
+def width_declared_vs_catalogue_drift(db: str) -> str | None:
+    """Advisory line when the installation declares one width in the .env key
+    while the default model row in the database declares another.
+
+    Why (D3 ledger): the vector column converges to LLM_EMBEDDING_DIMENSION on
+    every migrate pass, while the trial-run/ingest path reads the width from
+    the model catalogue row. Both homes must agree or the next re-ingest fails
+    the dimension guard after a silent switch-back. Refusing here would block
+    unrelated upgrades, so this stays a WARN that names both values, the .env
+    key and the page holding the row."""
+    declared = int(os.environ.get("LLM_EMBEDDING_DIMENSION", "1536"))
+    catalogue = default_embedding_row_width(db)
+    if catalogue is None or catalogue == declared:
+        return None
+    return (f"vector width declared by LLM_EMBEDDING_DIMENSION is {declared}, but the "
+            f"default embedding model row in the database declares {catalogue}: "
+            f"upgrade passes converge the vector column onto {declared}, so "
+            f"knowledge ingestion of {catalogue}-dimensional vectors will fail the "
+            f"dimension guard afterwards. Set LLM_EMBEDDING_DIMENSION={catalogue} in "
+            f"the .env file (or pick the intended row as the default on the "
+            f"System settings - Model catalogue page), then re-run the same command.")
+
+
 def unbuildable_reason(db: str, decl: dict, cache: dict) -> str | None:
     """Why a declared index cannot exist on this database, or None (real drift).
 
