@@ -14,7 +14,20 @@ package com.sixbean.testpike.aiservice.llm.api.dto;
  *                       face with an inline tiny image content part
  * @param timeoutSeconds whole-call budget for this probe; null = the guardrail
  *                       default (llm.probe.timeout-seconds, factory 60)
+ * @param embeddingDimension vector width the draft row declares (embedding face
+ *                          only): sent as the request's {@code dimensions} so the
+ *                          trial runs the same wire shape production uses, and the
+ *                          returned width is compared against it (a mismatch is a
+ *                          typed failure, never a silent green). Null = not
+ *                          declared, the probe reports the provider default shape.
  */
 public record LlmProbeRequest(String baseUrl, String apiKey, String modelName,
-                              String provider, String modelType, Integer timeoutSeconds) {
+                              String provider, String modelType, Integer timeoutSeconds,
+                              Integer embeddingDimension) {
+
+    /** Pre-dimension shape: callers without a declared width probe the default face. */
+    public LlmProbeRequest(String baseUrl, String apiKey, String modelName,
+                           String provider, String modelType, Integer timeoutSeconds) {
+        this(baseUrl, apiKey, modelName, provider, modelType, timeoutSeconds, null);
+    }
 }

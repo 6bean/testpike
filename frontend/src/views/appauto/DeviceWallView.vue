@@ -575,11 +575,19 @@ async function remove(row: AppautoDevice) {
   } catch {
     return
   }
+  // Close the delete race: the row is gone server-side before the roster
+  // reload lands, so block its thumbnail rounds and cancel any in-flight read.
+  thumbPoll.suspend(row.id)
   try {
     await deleteAppautoDevice(row.id)
     ElMessage.success(t('appauto.wall.deleted'))
     await load()
+    // roster now reflects the removal — release the block so the suspended
+    // set cannot grow across repeated deletes (id is absent from the roster)
+    thumbPoll.resume(row.id)
   } catch (e) {
+    // delete rejected (e.g. device occupied): it still exists, resume polling
+    thumbPoll.resume(row.id)
     ElMessage.error(bizErrorMsg(e, t('appauto.wall.opFailed')))
   }
 }

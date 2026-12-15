@@ -82,3 +82,14 @@ testpike:
     worker-path: ${TP_OCR_WORKER_PATH:}
     python: ${TP_OCR_PYTHON:python3}
     timeout-seconds: ${TP_OCR_TIMEOUT_S:120}
+
+# MQ consumer pools (chat-run starvation guard): dedicated factories keep
+# latency-critical runs and long embedding/rescan floods off the shared threads.
+# Sizes are hot config keys with shipped defaults, not literals in code.
+ai:
+  mq:
+    pool:
+      interactive:
+        concurrency: ${AI_MQ_POOL_INTERACTIVE_CONCURRENCY:2}
+      bulk:
+        concurrency: ${AI_MQ_POOL_BULK_CONCURRENCY:2}

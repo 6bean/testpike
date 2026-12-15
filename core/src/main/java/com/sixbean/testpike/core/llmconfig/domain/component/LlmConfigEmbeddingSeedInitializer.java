@@ -122,8 +122,9 @@ public class LlmConfigEmbeddingSeedInitializer implements ApplicationRunner {
         llmConfigService.create(SEED_OPERATOR_ID, new LlmConfigInput(
                 SEED_ROW_NAME, PROVIDER, MODEL_NAME, apiKey, gatewayBaseUrl.trim(),
                 1, 1,
-                "系统默认向量模型：经 OpenAI 兼容网关调用，输出 1536 维向量；"
-                        + "更换向量模型需按页面提示重建向量表，否则检索会因维度不一致被拒绝",
+                "默认向量模型：端点与密钥取装机配置；向量维度以本行配置为准，"
+                        + "更换向量模型或调整维度后需在「知识库台账」执行「重建向量」全量重灌，"
+                        + "否则检索会被维度校验拒绝",
                 null, null, LlmConfigInput.TYPE_EMBEDDING, EMBEDDING_DIMENSION));
         return 1;
     }

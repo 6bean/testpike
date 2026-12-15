@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,6 +95,32 @@ class OpenAiCompatEmbeddingsTest {
     }
 
     @Test
+    void embed_withoutConfiguredDimension_omitsDimensionsField() throws Exception {
+        RESPONSE_STATUS.set(200);
+        RESPONSE_BODY.set("""
+                {"data":[{"index":0,"embedding":[0.1,0.2]}],"model":"text-embedding-v4","usage":{"total_tokens":1}}""");
+
+        client().embed(EmbeddingCompletionRequest.of("text-embedding-v4", List.of("x")), "dashscope-compatible");
+
+        JsonNode sent = MAPPER.readTree(LAST_BODY.get());
+        assertFalse(sent.has("dimensions"), "no configured width -> request shape stays model+input: " + LAST_BODY.get());
+    }
+
+    @Test
+    void embed_withConfiguredDimension_sendsDimensionsField() throws Exception {
+        RESPONSE_STATUS.set(200);
+        RESPONSE_BODY.set("""
+                {"data":[{"index":0,"embedding":[0.1,0.2]}],"model":"text-embedding-v4","usage":{"total_tokens":1}}""");
+
+        client().embed(EmbeddingCompletionRequest.of("text-embedding-v4", List.of("x"), 1536),
+                "dashscope-compatible");
+
+        JsonNode sent = MAPPER.readTree(LAST_BODY.get());
+        assertEquals(1536, sent.path("dimensions").asInt(),
+                "configured width must reach the provider (text-embedding-v4 defaults to 1024 otherwise): " + LAST_BODY.get());
+    }
+
+    @Test
     void embed_供应商400_人话错误含供应商信息不裸抛() {
         RESPONSE_STATUS.set(400);
         RESPONSE_BODY.set("{\"error\":{\"message\":\"Model not exist\",\"type\":\"invalid_request_error\"}}");
@@ -103,6 +130,17 @@ class OpenAiCompatEmbeddingsTest {
         assertTrue(e.getMessage().contains("Model not exist"),
                 "供应商错误信息必须透传人话：" + e.getMessage());
         assertEquals(BizErrorCode.AI_PROVIDER_ERROR, e.getCode());
+        assertFalse(e.retryable(), "deterministic 4xx rejection must not burn the retry budget on the same answer");
+    }
+
+    @Test
+    void embed_provider429_keepsRetryable() {
+        RESPONSE_STATUS.set(429);
+        RESPONSE_BODY.set("{\"error\":{\"message\":\"Requests rate limit exceeded\"}}");
+
+        ServiceException e = assertThrows(ServiceException.class, () -> client().embed(
+                new EmbeddingCompletionRequest("text-embedding-v4", List.of("x")), "dashscope-compatible"));
+        assertTrue(e.retryable(), "429 rate limit stays retryable");
     }
 
     @Test

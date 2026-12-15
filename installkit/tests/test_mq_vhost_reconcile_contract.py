@@ -31,6 +31,7 @@ class FakeTransport:
         self.grant_status = grant_status
         self.boom = boom
         self.calls = []
+        self.policies = []
 
     def __call__(self, method, path, body=None):
         self.calls.append((method, path))
@@ -38,6 +39,13 @@ class FakeTransport:
             raise self.boom
         if method == "GET" and path == "/api/vhosts":
             return 200, json.dumps([{"name": v} for v in self.vhosts])
+        if path.startswith("/api/policies"):
+            if method == "GET":
+                return 200, json.dumps(self.policies)
+            name = path.rsplit("/", 1)[-1]
+            self.policies.append(
+                {"name": name, "definition": (body or {}).get("definition", {})})
+            return 200, ""
         if method == "PUT":
             return (self.create_status if path.startswith("/api/vhosts/")
                     else self.grant_status), ""

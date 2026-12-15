@@ -463,6 +463,9 @@ def cmd_migrate(args):
               "the same command to resume" % align.get("detail", align),
               file=sys.stderr)
         return 1
+    drift = migrate_apply.width_declared_vs_catalogue_drift(db)
+    if drift:
+        print("WARN: " + drift, file=sys.stderr)
     return 0
 
 

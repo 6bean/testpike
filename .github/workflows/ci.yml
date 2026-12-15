@@ -178,11 +178,12 @@ jobs:
         run: |
           set +e
           # Maven Central intermittently rate-limits the shared runner IPs (429).
-          # If resolution dies BEFORE a single test ran, that is an infra flake,
-          # not a suite signal: retry the whole invocation (max 3 attempts) ONLY
-          # on the combined transient fingerprint - a real test failure never
-          # retries, so this cannot mask genuine reds. The fingerprint list and
-          # the "already ran tests" guard live in one place,
+          # If resolution dies with no failed test (the common module's suite
+          # may already have passed in the same reactor), that is an infra
+          # flake, not a suite signal: retry the whole invocation (max 3
+          # attempts) ONLY on the combined transient fingerprint - a real test
+          # failure never retries, so this cannot mask genuine reds. The
+          # fingerprint list and the "no failed test" guard live in one place,
           # tools/ops/mvn_transient_failure.sh (bidirectional --selftest fixture
           # runs in the static suite), because the previous inline form missed
           # the "Non-resolvable import POM ... could not be resolved" shape.
@@ -195,8 +196,8 @@ jobs:
             RC=$?
             if [ $RC -eq 0 ]; then break; fi
             if bash tools/ops/mvn_transient_failure.sh "/tmp/mvn-${{ matrix.module }}.log"; then
-              echo "RESOLVER-FLAKE attempt=$attempt: resolver failure before any test ran, retrying"
-              sleep $((60 * attempt))
+              echo "RESOLVER-FLAKE attempt=$attempt: resolver failure without a failed test, retrying"
+              if [ "$attempt" -lt 3 ]; then sleep $((60 * attempt)); fi
               continue
             fi
             break

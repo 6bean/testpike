@@ -199,8 +199,8 @@ export interface AppautoDeviceThumbnail {
   sourceHeight: number | null
 }
 
-export function fetchDeviceThumbnail(deviceId: number): Promise<AppautoDeviceThumbnail> {
-  return request<AppautoDeviceThumbnail>({ url: `/appauto/devices/${deviceId}/thumbnail`, method: 'get' })
+export function fetchDeviceThumbnail(deviceId: number, signal?: AbortSignal): Promise<AppautoDeviceThumbnail> {
+  return request<AppautoDeviceThumbnail>({ url: `/appauto/devices/${deviceId}/thumbnail`, method: 'get', signal })
 }
 
 

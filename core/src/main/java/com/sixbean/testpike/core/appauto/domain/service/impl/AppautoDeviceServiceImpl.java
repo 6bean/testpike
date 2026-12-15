@@ -184,6 +184,26 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
     }
 
     @Override
+    public int decayStaleMountedDevices() {
+        int windowSeconds = configReader.deviceSeenWindowSeconds();
+        int decayed = jdbc.update("""
+                UPDATE tp_appauto_device
+                   SET health_state = 'UNKNOWN', updated_at = now()
+                 WHERE adb_address IS NULL
+                   AND health_state = 'GREEN'
+                   AND (last_seen_at IS NULL
+                        OR last_seen_at < now() - make_interval(secs => :window))
+                   AND labels @> CAST(:autoNeedle AS jsonb)
+                """, new MapSqlParameterSource("window", windowSeconds)
+                        .addValue("autoNeedle", "[\"source:auto\"]"));
+        if (decayed > 0) {
+            log.info("Mounted device decay: {} auto-registered rows demoted to UNKNOWN "
+                    + "after the {}s unseen window", decayed, windowSeconds);
+        }
+        return decayed;
+    }
+
+    @Override
     @Audit(objectType = "appauto_device", action = "unquarantine", objectId = "#id")
     public void unquarantine(long id) {
         findOr404(id);

@@ -20,6 +20,11 @@ public class LlmProbeFailureException extends RuntimeException {
     public static final String RATE_LIMITED = "rate_limited";
     public static final String PROVIDER_ERROR = "provider_error";
     public static final String INVALID_CONFIG = "invalid_config";
+    /** Embedding face: the width the provider returned differs from the width the
+     *  draft declares. The production chain sends the declared width and the ingest
+     *  guard rejects the other shape, so a green trial with a foreign width would be
+     *  a false pass — it fails the trial instead, naming both numbers. */
+    public static final String DIM_MISMATCH = "dim_mismatch";
 
     /**
      * Body signatures the providers use for account-posture refusals inside

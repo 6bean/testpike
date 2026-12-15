@@ -8,6 +8,7 @@ import com.sixbean.testpike.common.mq.AiChatRunMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import com.sixbean.testpike.aiservice.gen.infrastructure.mq.AiMqConsumerPoolConfig;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -45,7 +46,8 @@ public class ChatRunConsumer {
         this.coreGateway = coreGateway;
     }
 
-    @RabbitListener(queues = ChatRunQueueConfig.QUEUE_NAME)
+    @RabbitListener(containerFactory = AiMqConsumerPoolConfig.INTERACTIVE_FACTORY,
+            queues = ChatRunQueueConfig.QUEUE_NAME)
     public void onMessage(AiChatRunMessage message) {
         log.info("Chat run task consumed sessionId={} messageId={} projectId={} userId={}",
                 message.sessionId(), message.assistantMessageId(),

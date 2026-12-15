@@ -47,7 +47,7 @@ def _first_id(raw):
 
 
 def _mk_project(api, uniq):
-    r = api.post("/projects", json={"name": f"T292刀5最坏规模{uniq}", "code": f"T292W5{uniq.upper()}"})
+    r = api.post("/projects", json={"name": f"最坏规模台账{uniq}", "code": f"T292W5{uniq.upper()}"})
     assert r.status_code == 200 and r.json().get("code") == "0", f"建项目失败: {r.text[:300]}"
     return r.json()["data"]
 
@@ -57,7 +57,7 @@ def _file_cases(api, pid, count, prio_of):
     provable at the first page boundary (window 100/page would hide it)."""
     for i in range(1, count + 1):
         r = api.post("/cases", json={
-            "projectId": pid, "title": f"刀5最坏用例{i:03d}_{i % 7}",
+            "projectId": pid, "title": f"最坏用例{i:03d}_{i % 7}",
             "precondition": "前置", "expectedResult": "预期",
             "priority": prio_of(i), "confidence": (i % 3) + 1,
             "endType": "web", "phase": 1, "source": 2, "status": 1,
@@ -86,7 +86,7 @@ def _reset_colcfg(page):
 def test_worst_scale_case_ledger_window_drag_sort(page, collectors, api_client, uniq):
     """ ⑤a: 100-row case ledger — bounded window, header-dragend width
  write-back across reload, SORT_KEY_MAP server sort on the priority column."""
-    pname = f"T292刀5最坏规模{uniq}"
+    pname = f"最坏规模台账{uniq}"
     pid = _mk_project(api_client, uniq)
     # i%2==0 -> P0 (value 0, "highest"), else P2 — deterministic split 50/50
     _file_cases(api_client, pid, CASE_COUNT, prio_of=lambda i: 0 if i % 2 == 0 else 2)
@@ -129,14 +129,20 @@ def test_worst_scale_case_ledger_window_drag_sort(page, collectors, api_client, 
         #     the 50 P0 rows to the head of the window — a pure client
         #     re-sort of 10 rows could not flip the page content like this ---
         prio_th = page.locator('[data-test="case-table"] thead th').filter(has_text="优先级").first
-        prio_th.click()
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=15000)
-        # cell index 5 = third data column (td1=selection, td2=expand,
-        # td3=case-no, td4=title, td5=priority) — same column spectrum the
-        # o3 suite asserts
+        # r2310 solo-run repro (texts = P0,P2,P0x8) was a read taken mid-swap:
+        # the manual inner_text loop started while the keyed table was still
+        # patching old rows into the sorted page, so one stale P2 leaked into
+        # the window. Wait for the sorted response to land, then assert the
+        # whole window with one web-first assertion (auto-retry, no race).
+        with page.expect_response(
+                lambda r: "/cases" in r.url and "sortBy=priority" in r.url,
+                timeout=15000):
+            prio_th.click()
+        # cell index 5 = priority column (td1=selection, td2=expand,
+        # td3=case-no, td4=title, td5=priority)
         prio_cells = page.locator('[data-test="case-table"] tbody tr td:nth-child(5) .cell')
-        texts = [prio_cells.nth(i).inner_text().strip() for i in range(10)]
-        assert all(x == "P0" for x in texts), f"优先级升序窗口首屏未全是 P0: {texts}"
+        expect(prio_cells).to_have_count(10, timeout=15000)
+        expect(prio_cells).to_have_text(["P0"] * 10, timeout=15000)
 
         # --- reload: dragged width AND sort-window both survive (localStorage
         #     column prefs; sort resets is acceptable — only width is persisted) ---
@@ -147,7 +153,7 @@ def test_worst_scale_case_ledger_window_drag_sort(page, collectors, api_client, 
         w2 = th2.bounding_box()["width"]
         assert abs(w2 - new_w) < 10, f"reload 后拖宽丢失: {new_w} -> {w2}"
 
-        assert_no_errors(collectors, "刀5⑤ 百行台账窗口+拖宽+服务端排序")
+        assert_no_errors(collectors, "百行台账窗口+拖宽+服务端排序")
     finally:
         _reset_colcfg(page)
         api_client.delete(f"/projects/{pid}/purge?force=true")
@@ -173,7 +179,7 @@ def test_worst_scale_perf_run_drawer_second_window(page, collectors, api_client,
     total_runs = RUNS_WINDOW + 5
     for i in range(total_runs):
         _sql("INSERT INTO tp_perf_run (scenario_id, project_id, status, pressure_snapshot, stop_reason) "
-             f"VALUES ({scn}, {pid}, 2, CAST('{{\"seed\":{i}}}' AS jsonb), '刀5窗口探针{i}')")
+             f"VALUES ({scn}, {pid}, 2, CAST('{{\"seed\":{i}}}' AS jsonb), '窗口探针{i}')")
     try:
         inject_token(page)
         # throwaway-user-safe posture: clear header context while on the
@@ -204,6 +210,6 @@ def test_worst_scale_perf_run_drawer_second_window(page, collectors, api_client,
         loadmore = page.locator('[data-test="perf-runs-loadmore"]')
         expect(loadmore).to_have_count(0, timeout=5000)  # window exhausted -> no dead click
 
-        assert_no_errors(collectors, "刀5⑤ perf run 抽屉第二窗口追加")
+        assert_no_errors(collectors, "perf run 抽屉第二窗口追加")
     finally:
         api_client.delete(f"/projects/{pid}/purge?force=true")

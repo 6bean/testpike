@@ -166,6 +166,55 @@ class LlmProbeServiceTest {
         }
     }
 
+    /** Declared width rides the wire: the trial must send the production shape
+     *  ({@code dimensions}) and a provider that answers the declared width passes. */
+    @Test
+    void embeddingDraftSendsDeclaredDimensionsAndPassesOnMatchingWidth() throws IOException {
+        try (LlmProbeStubServer stub = new LlmProbeStubServer()) {
+            stub.respondWith(200, "{\"data\":[{\"index\":0,\"embedding\":[0.1,0.2,0.3]}],"
+                    + "\"model\":\"emb-model\",\"usage\":{\"total_tokens\":2}}");
+            LlmProbeResult result = service.probe(new LlmProbeRequest(stub.baseUrl(), SECRET,
+                    "emb-model", "openai", "embedding", 30, 3));
+            assertTrue(result.ok(), "matching width must pass: " + result.errorDetail());
+            assertTrue(stub.lastRequestBody().contains("\"dimensions\":3"),
+                    "declared width must ride the request body, got: " + stub.lastRequestBody());
+            assertKeyNeverSerialized(result);
+        }
+    }
+
+    /** A provider answering a foreign width would poison ingest: the trial fails
+     *  as dim_mismatch and names both numbers (never a silent green). */
+    @Test
+    void embeddingDraftForeignWidthIsTypedDimMismatchNamingBothNumbers() throws IOException {
+        try (LlmProbeStubServer stub = new LlmProbeStubServer()) {
+            stub.respondWith(200, "{\"data\":[{\"index\":0,\"embedding\":[0.1,0.2,0.3]}],"
+                    + "\"model\":\"emb-model\",\"usage\":{\"total_tokens\":2}}");
+            LlmProbeResult result = service.probe(new LlmProbeRequest(stub.baseUrl(), SECRET,
+                    "emb-model", "openai", "embedding", 30, 1536));
+            assertFalse(result.ok());
+            assertEquals(LlmProbeFailureException.DIM_MISMATCH, result.errorType());
+            assertTrue(result.errorDetail().contains("1536") && result.errorDetail().contains("3"),
+                    "both widths must be named for the repair sentence, got: " + result.errorDetail());
+            assertKeyNeverSerialized(result);
+        }
+    }
+
+    /** Bidirectional branch cover: no declared width keeps the old wire — no
+     *  {@code dimensions} key invented, provider default shape reported honestly. */
+    @Test
+    void embeddingDraftWithoutDeclaredWidthOmitsTheDimensionsKey() throws IOException {
+        try (LlmProbeStubServer stub = new LlmProbeStubServer()) {
+            stub.respondWith(200, "{\"data\":[{\"index\":0,\"embedding\":[0.1,0.2,0.3]}],"
+                    + "\"model\":\"emb-model\",\"usage\":{\"total_tokens\":2}}");
+            LlmProbeResult result = service.probe(new LlmProbeRequest(stub.baseUrl(), SECRET,
+                    "emb-model", "openai", "embedding", 30, null));
+            assertTrue(result.ok(), "undimensioned draft keeps the compatibility face");
+            assertFalse(stub.lastRequestBody().contains("dimensions"),
+                    "an absent width must not appear in the body, got: " + stub.lastRequestBody());
+            assertTrue(result.sample().contains("dim=3"), "shape is still reported");
+        }
+    }
+
     @Test
     void embeddingAuthFailureKeepsTheSameClassificationHome() throws IOException {
         try (LlmProbeStubServer stub = new LlmProbeStubServer()) {

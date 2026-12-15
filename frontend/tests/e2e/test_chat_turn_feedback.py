@@ -54,7 +54,10 @@ def test_thumbs_feedback_round_trip_survives_reload(page, collectors, api_client
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         inp = page.locator('[data-test="chat-dock-input"]')
-        inp.fill(f"只回答两个字：评价{token}")
+        # Self-contained ask: no invented token in the prompt, because the model
+        # may go verify it and answer with a clarification card without body
+        # text, which seals the turn as empty and never opens the rating doors.
+        inp.fill("不要查证、不要追问，直接回答两个字：评价")
         inp.press("Enter")
         expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)

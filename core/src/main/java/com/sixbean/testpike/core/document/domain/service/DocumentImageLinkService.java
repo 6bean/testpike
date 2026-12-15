@@ -102,6 +102,21 @@ public interface DocumentImageLinkService {
             listRescanCandidateDocs(int limit);
 
     /**
+     * Rescan reporting door: one sweep attempt per listed picture. Pictures
+     * reach doc.image.rescan-attempt-cap attempts and leave both rescan read
+     * doors, so a permanently below-floor picture stops re-spending one
+     * embedding every tick; raising the hot key admits it again.
+     */
+    void recordRescanAttempts(java.util.List<Long> imageAssetIds);
+
+    /**
+     * Failed-document variant of the reporting door: one attempt for every
+     * still-pending picture of the document (the leg failed before
+     * per-picture accounting was possible).
+     */
+    void recordRescanAttemptsForPending(long documentId);
+
+    /**
      * Paged read side of the confirmation queue page: ledger rows of one
      * document filtered by confirmation state (null/blank = pending_confirm),
      * highest confidence first, each row carrying both sides of the pair so

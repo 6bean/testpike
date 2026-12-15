@@ -1,24 +1,30 @@
 
+import time
+
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header context + rail picks)
-    pick_apitest_collection,
-    pick_project_in_header,
-)
-
-from conftest import (
+from conftest import (  # anchor migration helpers (header context + rail picks)
+    API_ORIGIN,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     click_after_mount,
     nav_to,
+    pick_apitest_collection,
+    pick_project_in_header,
     sql_query,
 )
 
 pytestmark = pytest.mark.timeout(300)
 
+# Two rows judged against a live GET the admin origin answers with 200 +
+# {"status":"UP"}, so the executed hop really earns the full-pass attribution
+# line instead of a hand-written ledger (the launch preflight refuses
+# unlaunchable sets since the env gate landed, so hop 1 runs for real
+# through executor dispatch and result write-back).
 HTTP_TWO_ASSERTS = ('[{"type":"status","op":"equals","expect":200},'
-                    '{"type":"extract","path":"$.data.login","saveAs":"loginok"}]')
+                    '{"type":"extract","path":"$.status","saveAs":"t372ok"}]')
 
 
 def _api_ok(r):
@@ -38,6 +44,17 @@ def test_t372_attribution_drawer_three_faces(logged_in, collectors, api_client, 
         "projectId": pid, "parentId": 0, "name": f"归因集合{uniq}", "tags": ""}))
     col_id = coll["id"]
 
+    # The launch preflight (ApiRunSetPreflight) refuses a collection run without
+    # an environment profile — gate kept fully enforced here, so the fixture
+    # creates a real profile pointed at the live admin origin.
+    _api_ok(api_client.post(f"/projects/{pid}/envs", json={
+        "name": f"attr-env-{uniq[:6]}", "envType": 2, "baseUrl": API_ORIGIN,
+        "configJson": "{}", "endTypes": "web", "browsers": "chromium",
+        "versionSnapshot": f"t372-{uniq[:6]}"}))
+    envs = _api_ok(api_client.get(f"/projects/{pid}/envs"))
+    env_rows = envs if isinstance(envs, list) else (envs.get("records") or envs.get("items") or [])
+    env_id = env_rows[0]["id"]
+
     def save_req(name, method, path, assertions, protocol=None):
         payload = {"collectionId": col_id, "name": name, "method": method,
                    "urlPath": path, "headersJson": "[]", "bodyText": "",
@@ -46,26 +63,36 @@ def test_t372_attribution_drawer_three_faces(logged_in, collectors, api_client, 
             payload["protocol"] = protocol
         return _api_ok(api_client.post("/apitest/requests", json=payload))
 
-    http_row = save_req("带断言http跳", "POST", "/api/login", HTTP_TWO_ASSERTS)
+    # Hop 1 runs for real (GET the admin health endpoint, both rows pass).
+    http_row = save_req("asserted-http hop", "GET", "/actuator/health", HTTP_TWO_ASSERTS)
     ws_row = save_req("无断言ws跳", "GET", "/ws/quotes", "[]", protocol="ws")
     plain_row = save_req("无断言http跳", "GET", "/api/ping", "[]")
 
-    # ── Open a ledger without an env: children stay pending, no executor race ─
+    # Launch through the real door with the env profile; hop 1 is dispatched
+    # by the advancer right after commit.
     created = _api_ok(api_client.post("/apitest/run-sets", json={
-        "collectionId": col_id, "name": f"归因一轮{uniq}",
+        "collectionId": col_id, "envId": env_id, "name": f"attr-round-{uniq[:6]}",
         "interruptionMode": "CONTINUE_AND_SUMMARY"}))
     set_id = created["id"]
 
-    # Land terminal results directly (SQL posture mirrors ApiRunSetDetailTest:
-    # the READ model + drawer wording are the subject under test, served live
-    # through admin→core→DB — nothing mocked on that chain).
-    sql_query(
-        "UPDATE tp_apitest_run SET status = 1, assert_detail = "
-        "'[{\"type\":\"status\",\"result\":\"pass\"},{\"type\":\"extract\",\"result\":\"pass\"}]'::jsonb "
-        f"WHERE run_set_id = {set_id} AND request_id = {http_row['id']}")
+    # Land the two no-assertion fallback rows immediately (before the advancer
+    # reaches them, so they are never dispatched — this product has no ws
+    # endpoint to dial, and the READ model + drawer wording are the subject
+    # under test; the executed hop 1 verdict below is real, nothing on the
+    # admin→core→DB read chain is mocked).
     sql_query(
         "UPDATE tp_apitest_run SET status = 1, assert_detail = '[]'::jsonb "
         f"WHERE run_set_id = {set_id} AND request_id IN ({ws_row['id']}, {plain_row['id']})")
+
+    # Wait for hop 1's real verdict to land before reading the drawer.
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        if sql_query(f"SELECT status FROM tp_apitest_run WHERE run_set_id = {set_id} "
+                     f"AND request_id = {http_row['id']}") != "0":
+            break
+        time.sleep(2)
+    else:
+        pytest.fail("hop 1 never received an executor verdict (runner offline?)")
 
     # The fixture creates the project after token injection — reload re-runs
     # loadMe so the header visible-project snapshot includes it.

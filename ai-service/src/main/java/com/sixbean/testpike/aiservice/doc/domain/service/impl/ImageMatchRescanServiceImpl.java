@@ -49,18 +49,37 @@ public class ImageMatchRescanServiceImpl implements ImageMatchRescanService {
             try {
                 List<Map<String, Object>> targets =
                         coreGateway.pendingImageMatchTargets(documentId.longValue(), PICTURE_BATCH);
+                List<Long> attempted = new java.util.ArrayList<>();
                 if (targets != null) {
                     for (Map<String, Object> target : targets) {
+                        if (target.get("imageId") instanceof Number imageId) {
+                            attempted.add(imageId.longValue());
+                        }
                         bookOne(documentId.longValue(), projectId.longValue(), target);
                     }
                 }
+                coreGateway.recordRescanAttempts(attempted);
                 covered++;
             } catch (RuntimeException ex) {
                 log.warn("semantic rescan failed for document {}, left for the next sweep: {}",
                         documentId, ex.getMessage());
+                reportPendingRetry(documentId.longValue());
             }
         }
         return covered;
+    }
+
+    /**
+     * The failed-document counter must never itself abort the sweep: if the
+     * retry report is unreachable the document simply stays pending work,
+     * which is exactly what the next tick re-reads.
+     */
+    private void reportPendingRetry(long documentId) {
+        try {
+            coreGateway.recordRescanAttemptsForPending(documentId);
+        } catch (RuntimeException ex) {
+            log.warn("rescan retry report failed for document {}: {}", documentId, ex.getMessage());
+        }
     }
 
     private void bookOne(long documentId, long projectId, Map<String, Object> target) {

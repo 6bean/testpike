@@ -107,7 +107,7 @@ public class LlmRetryPolicy {
                 last = e;
                 timeline.add("attempt " + attempt + " (" + LocalTime.now().format(TS) + ") "
                         + e.getMessage());
-                if (!isRetryable(e.getCode())) {
+                if (!e.retryable() || !isRetryable(e.getCode())) {
                     throw e;
                 }
                 if (attempt < maxAttempts) {

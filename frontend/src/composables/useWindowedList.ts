@@ -129,8 +129,16 @@ export function useWindowedList<T>(source: Ref<T[]>, opts: WindowedListOptions) 
     // (scrollTop already clamped; the 2026-11-01 steering E2E red proved it).
     // When the box reports distance-from-bottom <= 2px, the tail is what the
     // user is looking at: snap the window to it, whatever the pitch says.
+    // The snap only counts when the box ACTUALLY scrolls (scrollHeight past
+    // the client box): a filter cleared mid-render measures a stale, shrunken
+    // frame where scrollHeight == clientHeight — zero range is trivially
+    // "distance 0", and snapping the just-restored full list to its tail
+    // dropped the head rows out of the DOM (flow-rail badge window red,
+    // 12-15). No scroll range means the user cannot be at a bottom.
     const atBottom =
-      typeof el.scrollHeight === 'number' && el.scrollHeight - el.scrollTop - el.clientHeight <= 2
+      typeof el.scrollHeight === 'number' &&
+      el.scrollHeight - el.clientHeight > 0 &&
+      el.scrollHeight - el.scrollTop - el.clientHeight <= 2
     start.value = atBottom ? maxStart : Math.min(anchored, maxStart)
   }
 

@@ -45,7 +45,8 @@ public class RestLlmProbeClient implements LlmProbeClient {
 
     @Override
     public LlmProbeReceipt runProbe(String baseUrl, String apiKey, String modelName,
-                                    String provider, String modelType, int timeoutSeconds) {
+                                    String provider, String modelType, int timeoutSeconds,
+                                    Integer embeddingDimension) {
         long budget = Math.max(forwardReadTimeoutSeconds, (long) timeoutSeconds + 60);
         RestClient rest = RestClientInvoker.defaultRestClient(aiBaseUrl, Duration.ofSeconds(budget));
         Map<String, Object> body = new LinkedHashMap<>();
@@ -55,6 +56,9 @@ public class RestLlmProbeClient implements LlmProbeClient {
         body.put("provider", provider);
         body.put("modelType", modelType);
         body.put("timeoutSeconds", timeoutSeconds);
+        if (embeddingDimension != null) {
+            body.put("embeddingDimension", embeddingDimension);
+        }
         return RestClientInvoker.call(rest, HttpMethod.POST, "/internal/llm-probe/run",
                 body, new ParameterizedTypeReference<Response<LlmProbeReceipt>>() {
                 }, null);

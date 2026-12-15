@@ -13,6 +13,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.util.List;
 
 
@@ -23,8 +24,19 @@ public class RestCoreUpgradePlanClient implements CoreUpgradePlanClient {
 
     private final RestClient rest;
 
-    public RestCoreUpgradePlanClient(@Value("${core.base-url:http://localhost:8083}") String coreBaseUrl) {
-        this.rest = RestClientInvoker.defaultRestClient(coreBaseUrl);
+    /**
+     * The impact endpoint runs a full preview scan (required preview, platform
+     * pinned targets, artifact precheck, count query). Under load that scan
+     * legitimately outlives the shared 30s default window and surfaced as
+     * HttpTimeoutException against a healthy core, so this leg carries its own
+     * named key; operators widen it through the install descriptor without a
+     * rebuild.
+     */
+    public RestCoreUpgradePlanClient(
+            @Value("${core.base-url:http://localhost:8083}") String coreBaseUrl,
+            @Value("${core.upgrade-impact-read-timeout-seconds:120}") long impactReadTimeoutSeconds) {
+        this.rest = RestClientInvoker.defaultRestClient(coreBaseUrl,
+                Duration.ofSeconds(impactReadTimeoutSeconds));
     }
 
     @Override

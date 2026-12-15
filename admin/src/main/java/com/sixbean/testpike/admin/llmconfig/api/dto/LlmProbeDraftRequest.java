@@ -14,7 +14,11 @@ package com.sixbean.testpike.admin.llmconfig.api.dto;
  * @param baseUrl   OpenAI-compatible endpoint including the /v1 path
  * @param modelType 1 = generation (chat face), 2 = embedding,
  *                  3 = vision (chat face with an inline image part); null = 1
+ * @param embeddingDimension draft vector width for the embedding face, forwarded
+ *                  to core so the trial sends the production {@code dimensions}
+ *                  shape and a foreign returned width fails as dim_mismatch
  */
 public record LlmProbeDraftRequest(Long configId, String provider, String modelName,
-                                   String apiKey, String baseUrl, Integer modelType) {
+                                   String apiKey, String baseUrl, Integer modelType,
+                                   Integer embeddingDimension) {
 }

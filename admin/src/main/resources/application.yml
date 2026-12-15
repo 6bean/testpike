@@ -48,6 +48,10 @@ core:
   # admin -> core help language-completion hop: the translation runs an inline
   # multi-chapter LLM call, so this read timeout keeps the R56 floor (>=800s).
   help-read-timeout-seconds: ${CORE_HELP_READ_TIMEOUT_SECONDS:820}
+  # admin -> core upgrade-plan impact hop: the preview scan walks pinned targets
+  # and artifact precheck in one request, which can outlive the shared 30s
+  # window under load; widen through this key instead of a code change.
+  upgrade-impact-read-timeout-seconds: ${CORE_UPGRADE_IMPACT_READ_TIMEOUT_SECONDS:120}
 
 aiservice:
   base-url: ${AISERVICE_BASE_URL:http://localhost:18084}

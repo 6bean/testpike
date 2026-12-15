@@ -135,6 +135,41 @@ describe('windowed list: worst-scale window math', () => {
     expect(w.padBottom.value).toBe(0)
   })
 
+  it('filter cleared on a stale one-row frame re-anchors at the top, not the tail', () => {
+    // Flow-rail badge window red reproduced 12-15: clearing the pane search
+    // re-expands the source to the full list, but the watcher reads the
+    // scroller BEFORE the re-render — the box still measures the single
+    // filtered row (clientHeight == scrollHeight, zero scroll range). The
+    // bottom-snap heuristic must not fire without a real scroll range,
+    // otherwise the window anchors at the tail and the head rows (the
+    // dependency-badge rows the test then looks for) never enter the DOM.
+    const full = Array.from({ length: 30 }, (_, i) => ({ id: i + 1 }))
+    const src = ref(full.slice(29))
+    const el = ref({ scrollTop: 0, clientHeight: 36, scrollHeight: 36 })
+    const w = useWindowedList(src, { scroller: () => el.value, rowPitch: 36, buffer: 4 })
+    w.sync()
+    expect(w.start.value).toBe(0)
+    // clear the filter: source re-expands, DOM frame still one row tall
+    src.value = full
+    w.resetWindow()
+    w.sync()
+    expect(w.start.value).toBe(0)
+    expect(w.visible.value[0]).toBe(src.value[0])
+  })
+
+  it('negative control: a real scroll range still allows the bottom snap', () => {
+    // The guard above must not blanket-disable the tail snap: with the box
+    // genuinely scrolled to the end of full content (scrollHeight exceeds
+    // clientHeight), the last row still has to render.
+    const full = Array.from({ length: 30 }, (_, i) => ({ id: i + 1 }))
+    const src = ref(full)
+    const el = ref({ scrollTop: 880, clientHeight: 200, scrollHeight: 1080 })
+    const w = useWindowedList(src, { scroller: () => el.value, rowPitch: 36, buffer: 4 })
+    w.sync()
+    expect(w.visible.value[w.visible.value.length - 1]).toBe(src.value[29])
+    expect(w.padBottom.value).toBe(0)
+  })
+
   it('bottom snap survives an OVERESTIMATED pitch (variable-height rows: the tail must never hide behind the spacer)', () => {
     // Chat-panel geometry measured live (2026-11-01 tail-render probe): the
     // pitch was corrected from one tall row (164px) while the rendered rows

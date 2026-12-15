@@ -74,6 +74,7 @@ class EmbeddingFallbackChainTest {
     @Test
     void firstCandidateModelNameAnchorsRoutedEndpointNotCallerDefault() {
         List<String> sentModels = new ArrayList<>();
+        List<Integer> sentDimensions = new ArrayList<>();
         LlmProviderFactory factory = new LlmProviderFactory(
                 new MockLlmProvider("m"), new LlmProperties(), new ObjectMapper()) {
             @Override
@@ -85,6 +86,7 @@ class EmbeddingFallbackChainTest {
             public LlmEmbeddingResult embedFor(EmbeddingCompletionRequest request,
                                                EmbeddingEndpointConfig endpoint, Duration timeout) {
                 sentModels.add(request.model());
+                sentDimensions.add(request.dimensions());
                 return "text-embedding-v4".equals(request.model())
                         ? vectors(endpoint.dimension()) : vectors(1024);
             }
@@ -98,6 +100,8 @@ class EmbeddingFallbackChainTest {
         assertEquals(List.of("text-embedding-v4"), sentModels,
                 "the routed request must carry the endpoint's own model name (catalog authority), never the caller default v3");
         assertEquals(1536, result.embeddings().get(0).length, "guard passes the routed dimension so persisting stays feasible");
+        assertEquals(List.of(1536), sentDimensions,
+                "the routed endpoint width must travel in the embedding request (non-default provider widths are only honored via dimensions)");
     }
 
     @Test

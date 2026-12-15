@@ -45,7 +45,11 @@ public final class EmbeddingAvailabilityRefusals {
      * producers allowed to carry these marks.
      */
     private static final String[] CONFIG_STATE_MARKS = {
-            "runs in mock mode", "No embedding provider"};
+            "runs in mock mode", "No embedding provider",
+            // Provider reply when the configured embedding row names a model its
+            // endpoint does not serve (e.g. a chat-only subscription gateway):
+            // deterministic configuration state, not a transient retrieval fault.
+            "Model not exist"};
 
     private EmbeddingAvailabilityRefusals() {
     }

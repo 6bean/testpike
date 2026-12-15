@@ -109,6 +109,9 @@ def test_api_token_scope_legend_and_guard(logged_in, collectors):
 
     legend = dialog.locator('[data-test="token-scope-help"]')
     expect(legend).to_be_visible()
+    # the grant table now stays collapsed until opened (form keeps one item per
+    # row); open it so the config-driven rows below are observable
+    legend.locator('[data-test="token-scope-legend"] summary').click()
     # R98: legend rows are config-driven and the agent scope batches added
     # entries after this spec was written, so an equality count lags; the
     # membership loop below pins every required scope individually.

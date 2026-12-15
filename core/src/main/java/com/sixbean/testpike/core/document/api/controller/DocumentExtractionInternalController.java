@@ -135,6 +135,24 @@ public class DocumentExtractionInternalController {
     }
 
     /**
+     * Rescan reporting door (ai-service sweep): books one attempt against
+     * each listed picture so permanently refused pictures converge out of the
+     * candidate set instead of re-spending an embedding every tick.
+     */
+    @PostMapping("/image-links/rescan-attempts")
+    public Response<Boolean> recordImageRescanAttempts(@RequestBody java.util.List<Long> imageAssetIds) {
+        documentImageLinkService.recordRescanAttempts(imageAssetIds);
+        return Response.builderSuccess(Boolean.TRUE);
+    }
+
+    /** Failed-document variant: one attempt for every still-pending picture. */
+    @PostMapping("/{documentId}/image-links/rescan-attempt-retry")
+    public Response<Boolean> recordImageRescanRetryForPending(@PathVariable long documentId) {
+        documentImageLinkService.recordRescanAttemptsForPending(documentId);
+        return Response.builderSuccess(Boolean.TRUE);
+    }
+
+    /**
      * Semantic matching write door (ai-service matching leg): books one
      * picture's ranked chapter candidates as pending_confirm queue rows. The
      * confidence floor and the queue rules are decided inside the ledger, so

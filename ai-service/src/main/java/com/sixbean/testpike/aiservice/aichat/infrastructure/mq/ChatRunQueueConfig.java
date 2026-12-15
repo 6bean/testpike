@@ -22,6 +22,12 @@ import org.springframework.context.annotation.Configuration;
  * the DLQ binding and messages vanish silently). Exchange bean is reused from
  * the gen domain — a second declaration of the same name with diverging
  * arguments is the classic admin-status footgun.
+ * <p>Three-knob discipline same as AiDocExtractQueueConfig / the image-parse
+ * precedent: the vhost consumer-timeout ack window must cover the chat-run
+ * total budget (ai.chat.run.total-deadline-seconds, LlmTimeoutResolver) times
+ * the retry ceiling, or a long streamed run races the broker's 406
+ * delivery-ack close and the question redelivers mid-answer (observed live as
+ * the ntContainer channel closes this ceiling pins).
  */
 @Configuration
 public class ChatRunQueueConfig {

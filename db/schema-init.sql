@@ -34161,6 +34161,111 @@ VALUES
      '页面删除确认弹窗助手：仅用于「删除文档」对话框展示将一并删除的数据数量；对话面不提供文档删除流程，不开放到对话') -- no-cjk-keep: seeded governance refusal reason (operator-facing business data)
 ON CONFLICT (endpoint_key) DO NOTHING;
 
+-- ################ V932__chat_first_frame_budget_default_replay.sql ################
+-- Replay the shipped factory default for the dialog first-frame transport budget.
+--
+-- Why this file exists:
+--   L3 and vision verification tooling used to restore the retired factory
+--   literal 5 instead of the value it found at entry, so live databases
+--   carried a first-frame budget below the measured provider
+--   time-to-first-token (13s on this deployment). At that value the admin SSE
+--   pump fabricated timeouts the frame ledger disproves: dialog answers
+--   closed with an honest-looking error before the first token arrived.
+--   The seed row (V296) and the earlier convergence replay (V505) both ship
+--   30; only tool-contaminated rows drifted back to 5.
+--   Legacy default only: a row carrying any other (operator-set) value stays
+--   untouched, and the guarded predicate makes re-running this file a no-op
+--   once the row has converged.
+UPDATE tp_sys_config
+SET config_value = '30'
+WHERE config_key = 'ai.chat.first-frame-budget-seconds'
+  AND config_value = '5';
+
+-- ################ V933__stream_idle_turn_grace_key.sql ################
+-- Seed the dialog silence-round grace budget (idle-overrun liveness window).
+--
+-- Why this row exists:
+--   A multi-round tool answer can stay frame-silent longer than the idle
+--   window while its run keeps journaling: the raw-wire probe recorded a
+--   false "ask again" terminal at t+103s on a run that then continued for
+--   thousands more frames and closed done. The admin SSE pump now asks the
+--   core active-turn door before declaring a dead stream, and this key
+--   bounds how long an open-but-silent round may still be waited on, so the
+--   keep-waiting branch can never turn the timeout into an endless hang.
+--   Hot-updatable from the config page; the write side guards the interval
+--   in AiChatKeyRanges (no DB CHECK, service layer is the single source);
+--   a missing row falls back to the same 600 inside the pump.
+INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description) VALUES
+    ('ai.chat.stream-idle-turn-grace-seconds', '600', '系统', 'int', 0, '对话静默轮次宽限秒数（默认 600；区间 10~3600，热更即生效；空闲超时判定后若本轮仍在进行则继续等待，超过该宽限才给出中断提示）') -- no-cjk-keep: config-page seed row, user-facing business text (same shape as V296), not code prose
+ON CONFLICT (config_key) DO NOTHING;
+
+-- ################ V934__help_embedding_trial_width_provider_freeform.sql ################
+-- Migration V934: the model-access help chapter documents the embedding trial
+-- width behavior (the test now sends the dialog's vector dimension on the same
+-- wire shape as real ingestion, and a foreign returned width is reported with
+-- both numbers) and the free-typed provider name, in both language rows.
+-- Guarded by the absence of the new heading so a replay is a zero-write no-op.
+-- Flyway is not wired in this project: apply manually to the target database,
+-- then regenerate db/schema-init.sql with tools/ops/gen_schema_init.sh.
+
+UPDATE tp_help_doc
+SET body_md = replace(body_md, '## 常见问题', E'## 向量模型测试与「向量维度」\nEmbedding 模型的「测试连接」和真实入库走同一种请求形态：弹窗里填写的「向量维度」会随测试请求一并发给端点。端点返回的维度与你填写的维度不一致时，测试结果会直接点名两个数值——此时要么把「向量维度」改成端点实际返回的数值，要么更换支持该维度的端点或模型名，再重新点击「测试」。\n维度改动并保存后，历史向量不会自动变形：需要到「知识库台账」页点击「重建向量」全量重灌，新维度才会覆盖旧数据；重灌完成前检索会因维度不符被拒绝，这是防错而非故障。\n「供应商」输入框支持自由填写：下拉里的建议（如 openai、deepseek、qwen、dashscope-compatible、volcengine-ark）只是常见示例，任何 OpenAI 兼容端点按供应商文档填写名称即可接入，不认识的名称不会被系统拒绝。\n\n## 常见问题') || '## 常见问题',
+    updated_at = CURRENT_TIMESTAMP
+WHERE domain_code = 'E'
+  AND sort_no = 1
+  AND lang = 'zh'
+  AND body_md NOT LIKE '%向量模型测试与「向量维度」%'; -- no-cjk-keep: zh help corpus section text and heading guard
+
+UPDATE tp_help_doc
+SET body_md = replace(body_md, '## Frequently asked questions', E'## The embedding trial and the vector dimension\nThe embedding model''s \"Test connection\" sends exactly the same request shape as real ingestion: the \"Embedding Dimension\" you entered in the dialog travels with the trial request to the endpoint. When the endpoint answers with a different width than the one you entered, the result names both numbers — set \"Embedding Dimension\" to the width the endpoint actually returns, or switch to an endpoint/model that supports your value, and test again.\nAfter a saved width change, stored vectors do not convert themselves: run \"Rebuild Vectors\" on the \"Knowledge Ledger\" page so every entry is re-ingested at the new width. Until that re-ingest finishes, searches against the old width are refused on purpose — that is the mismatch guard working, not a fault.\nThe \"Provider\" field accepts free text: the suggestions in its dropdown (openai, deepseek, qwen, dashscope-compatible, volcengine-ark and so on) are only examples. Any OpenAI-compatible endpoint works — type the vendor name as documented by the provider and the integration proceeds.\n\n## Frequently asked questions') || '## Frequently asked questions',
+    updated_at = CURRENT_TIMESTAMP
+WHERE domain_code = 'E'
+  AND sort_no = 1
+  AND lang = 'en'
+  AND body_md NOT LIKE '%The embedding trial and the vector dimension%';
+
+-- ################ V935__factory_default_text_neutrality.sql ################
+-- Migration V935: factory-visible default text neutrality cleanup (iron rule
+-- R100, 2026-12-15 user ruling): seeded/config rows must not carry
+-- environment-bound facts (a personal gateway product name, a vendor brand in
+-- the prose, or a width number that duplicates the embedding_dimension
+-- column). Each statement is guarded by the exact legacy description, so rows
+-- an admin edited afterwards are never touched (R93 protection holds), and a
+-- replay is a zero-write no-op.
+-- Flyway is not wired: apply manually to the target database, then regenerate
+-- db/schema-init.sql with tools/ops/gen_schema_init.sh.
+
+-- 1) the shipped factory embedding row description (baked the frozen width
+--    into prose and named a gateway deployment).
+UPDATE tp_llm_config
+SET description = '默认向量模型：端点与密钥取装机配置；向量维度以本行配置为准，更换向量模型或调整维度后需在「知识库台账」执行「重建向量」全量重灌，否则检索会被维度校验拒绝',
+    updated_at = CURRENT_TIMESTAMP
+WHERE description = '系统默认向量模型：经 OpenAI 兼容网关调用，输出 1536 维向量；更换向量模型需按页面提示重建向量表，否则检索会因维度不一致被拒绝'; -- no-cjk-keep: exact legacy factory copy, match guard
+
+-- 2) the dev-baseline embedding row that carried the operator's personal
+--    gateway stack in the default description (filed as a defect 2026-12-15).
+UPDATE tp_llm_config
+SET description = '默认向量模型：端点与密钥取装机配置；向量维度以本行配置为准，更换向量模型或调整维度后需在「知识库台账」执行「重建向量」全量重灌，否则检索会被维度校验拒绝',
+    updated_at = CURRENT_TIMESTAMP
+WHERE description = '默认向量模型（2048 维）：经 LiteLLM 网关调用豆包视觉向量模型，文本走标准 embeddings 端点；向量表维度 2048，若换用其它维度模型需重建向量表'; -- no-cjk-keep: exact legacy incident copy, match guard
+
+-- ################ V935__image_rescan_attempt_cap.sql ################
+-- Rescan attempt accounting on picture rows (semantic sweep chronic-cost guard).
+-- Pictures whose best candidate stays below the queue floor never book a
+-- semantic ledger row, so the old candidate doors kept re-listing them and
+-- every five-minute sweep re-spent one embedding per picture forever. The
+-- sweep now reports one attempt per processed picture (or per still-pending
+-- picture when a whole document leg failed) and both read doors stop serving
+-- rows at or above the cap; raising the hot key returns them immediately.
+ALTER TABLE tp_document_image
+    ADD COLUMN IF NOT EXISTS rescan_attempts INT NOT NULL DEFAULT 0;
+
+COMMENT ON COLUMN tp_document_image.rescan_attempts IS 'Semantic rescan sweeps that already spent a matching attempt on this picture; at or above doc.image.rescan-attempt-cap the picture leaves the rescan candidate and pending-target doors (bounded retry, not a permanent ban — the cap is a hot key).';
+
+INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description) VALUES
+('doc.image.rescan-attempt-cap', '12', '系统', 'int', 0, '图文语义重扫中单张原型图的最大尝试轮数；达到上限的图片暂时不再进入重扫候选，调大该值可立即恢复重试，保存后生效')
+ON CONFLICT (config_key) DO NOTHING;
+
 -- ################ patch section: objects first executed by hand (DDL verified against the dev database, never captured as migrations) ################
 CREATE SEQUENCE IF NOT EXISTS tp_plan_deviation_id_seq;
 CREATE TABLE IF NOT EXISTS tp_plan_deviation (

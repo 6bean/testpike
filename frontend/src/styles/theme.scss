@@ -21,6 +21,9 @@
      instead of stacking their own numbers (scoring verdict 11-27: a 6px
      gap below the chips reads as glued, 12px reads as a separate row). */
   --tp-strip-row-gap: 12px;
+  /* Shared label-column width for key/value detail grids (single source: token
+     detail drawer keeps one value axis across all sections). */
+  --tp-token-label-col: 76px;
   /* Content-band height single source: a full-height page inside .layout-main
      subtracts the header band + .page-root vertical padding from 100vh
      (live-measured at 1440x900: header 56px + padding 12px x2 = 80px).

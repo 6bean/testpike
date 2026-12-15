@@ -11,7 +11,7 @@
    [
     "S-14",
     "page-level dialog/drawer size \"420px\" is not a theme tier (width rides class tp-dialog--sm|md|lg|xl; exempt: tp-dialog-exempt + reason)",
-    243
+    248
    ]
   ]
  },
@@ -31,16 +31,9 @@
  "fb4_touch_reconcile": {
   "armed": true,
   "touched": [
+   "PROGRESS.md",
    "docs/.ui-audit-struct.json",
-   "docs/parallel_chain_state_ledger.json",
-   "src/main/java/com/sixbean/testpike/aiservice/gen/domain/component/StepVariableKeySets.java",
-   "src/main/java/com/sixbean/testpike/common/util/ScriptStyleContract.java",
-   "src/main/java/com/sixbean/testpike/common/util/StepVariableContract.java",
-   "src/main/java/com/sixbean/testpike/core/executor/domain/service/ExecTaskServiceImpl.java",
-   "src/test/java/com/sixbean/testpike/common/util/StepVariableContractTest.java",
-   "src/test/java/com/sixbean/testpike/core/executor/domain/service/ExecTaskServiceTest.java",
-   "src/utils/locales/en-US.ts",
-   "src/utils/locales/zh-CN.ts"
+   "docs/parallel_chain_state_ledger.json"
   ],
   "violations": [],
   "deferred": [],

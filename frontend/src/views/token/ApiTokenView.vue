@@ -39,15 +39,19 @@
               <code class="token-fp">{{ row.fingerprint }}</code>
             </template>
             <template v-else-if="col.key === 'scopes'">
-              <el-tag v-for="s in splitScopes(row.scopes)" :key="s" size="small" class="scope-chip">{{ s }}</el-tag>
+              <span class="chip-wrap" data-test="token-cell-scopes">
+                <el-tag v-for="s in splitScopes(row.scopes)" :key="s" size="small" class="scope-chip">{{ s }}</el-tag>
+              </span>
             </template>
             <template v-else-if="col.key === 'projectScope'">
-              <el-tag v-if="scopeIdsOf(row.projectScope).length === 0" size="small" type="info" data-test="token-scope-unlimited">
-                {{ t('apiToken.projectScopeUnlimited') }}
-              </el-tag>
-              <el-tag v-for="pid in scopeIdsOf(row.projectScope)" v-else :key="pid" size="small" class="scope-chip">
-                {{ projectNameOf(pid) }}
-              </el-tag>
+              <span class="chip-wrap" data-test="token-cell-project-scope">
+                <el-tag v-if="scopeIdsOf(row.projectScope).length === 0" size="small" type="info" data-test="token-scope-unlimited">
+                  {{ t('apiToken.projectScopeUnlimited') }}
+                </el-tag>
+                <el-tag v-for="pid in scopeIdsOf(row.projectScope)" v-else :key="pid" size="small" class="scope-chip">
+                  {{ projectNameOf(pid) }}
+                </el-tag>
+              </span>
             </template>
             <template v-else-if="col.key === 'status'">
               <el-tag v-if="row.revoked === 1" size="small" type="danger">{{ t('apiToken.statusRevoked') }}</el-tag>
@@ -71,7 +75,7 @@
     <!-- create/edit dialog (single form source, R40: one markup serves both
          modes; the mode ref decides title/submit verb and pre-fill) -->
     <el-dialog v-model="formVisible" :title="formMode === 'edit' ? t('apiToken.editTitle') : t('apiToken.createDialogTitle')" class="tp-dialog--md" destroy-on-close :data-test="formMode === 'edit' ? 'token-edit-dialog' : 'token-create-dialog'">
-      <el-form :model="form" label-width="100px">
+      <el-form class="token-form" :model="form" label-width="100px">
         <el-form-item :label="t('apiToken.colName')" required>
           <el-input
             v-model="form.name"
@@ -97,15 +101,20 @@
           >
             <el-option v-for="s in API_TOKEN_SCOPE_PRESETS" :key="s" :label="s" :value="s" />
           </el-select>
-          <!-- scope legend: what each scope grants + default-unchecked guidance -->
+          <!-- scope legend: the default-unchecked guidance stays inline; the
+               per-scope grant table is collapsed until opened so the form
+               keeps strictly one item per row -->
           <div class="scope-help" data-test="token-scope-help">
             <p class="scope-help__hint">{{ t('apiToken.scopeHint') }}</p>
-            <dl class="scope-help__grid">
-              <template v-for="s in API_TOKEN_SCOPE_PRESETS" :key="s">
-                <dt class="scope-help__name">{{ s }}</dt>
-                <dd class="scope-help__desc">{{ t(API_TOKEN_SCOPE_DESC_KEYS[s]) }}</dd>
-              </template>
-            </dl>
+            <details class="scope-help__legend" data-test="token-scope-legend">
+              <summary>{{ t('apiToken.scopeLegendShow') }}</summary>
+              <dl class="scope-help__grid">
+                <template v-for="s in API_TOKEN_SCOPE_PRESETS" :key="s">
+                  <dt class="scope-help__name">{{ s }}</dt>
+                  <dd class="scope-help__desc">{{ t(API_TOKEN_SCOPE_DESC_KEYS[s]) }}</dd>
+                </template>
+              </dl>
+            </details>
           </div>
         </el-form-item>
         <el-form-item :label="t('apiToken.colTools')" for="">
@@ -202,6 +211,9 @@
             style="width: 100%"
             data-test="token-create-expires"
           />
+          <div class="scope-help" data-test="token-expires-hint">
+            <p class="scope-help__hint">{{ t('apiToken.expiresHint') }}</p>
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -242,23 +254,31 @@
          pre-existing GA3 usage endpoint (no aggregation copy, R40) -->
     <el-drawer v-model="detailVisible" :title="t('apiToken.detailTitle')" size="420px" data-test="token-detail-drawer">
       <div v-if="detailRow" class="token-detail">
+        <h4 class="token-detail__sub token-detail__sub--first">{{ t('apiToken.groupBasic') }}</h4>
         <dl class="token-detail__grid">
           <dt>{{ t('apiToken.colName') }}</dt><dd data-test="token-detail-name">{{ detailRow.name }}</dd>
           <dt>{{ t('apiToken.colFingerprint') }}</dt><dd><code class="token-fp">{{ detailRow.fingerprint }}</code></dd>
           <dt>{{ t('apiToken.colScopes') }}</dt>
           <dd data-test="token-detail-scopes">
-            <el-tag v-for="s in splitScopes(detailRow.scopes)" :key="s" size="small" class="scope-chip">{{ s }}</el-tag>
+            <span class="chip-wrap">
+              <el-tag v-for="s in splitScopes(detailRow.scopes)" :key="s" size="small" class="scope-chip">{{ s }}</el-tag>
+            </span>
           </dd>
           <dt>{{ t('apiToken.colProjectScope') }}</dt>
           <dd data-test="token-detail-project-scope">
             <span v-if="scopeIdsOf(detailRow.projectScope).length === 0">{{ t('apiToken.projectScopeUnlimited') }}</span>
-            <el-tag v-for="pid in scopeIdsOf(detailRow.projectScope)" v-else :key="pid" size="small" class="scope-chip">{{ projectNameOf(pid) }}</el-tag>
+            <span v-else class="chip-wrap">
+              <el-tag v-for="pid in scopeIdsOf(detailRow.projectScope)" :key="pid" size="small" class="scope-chip">{{ projectNameOf(pid) }}</el-tag>
+            </span>
           </dd>
           <dt>{{ t('apiToken.colTools') }}</dt>
           <dd data-test="token-detail-tools">
             <span v-if="!detailRow.tools">{{ t('apiToken.toolsDetailAll') }}</span>
             <span v-else data-test="token-detail-tools-count">{{ t('apiToken.toolsDetailPinned', { n: splitTools(detailRow.tools).length }) }}</span>
           </dd>
+        </dl>
+        <h4 class="token-detail__sub">{{ t('apiToken.groupStatus') }}</h4>
+        <dl class="token-detail__grid">
           <dt>{{ t('apiToken.colStatus') }}</dt>
           <dd>
             <el-tag v-if="detailRow.revoked === 1" size="small" type="danger">{{ t('apiToken.statusRevoked') }}</el-tag>
@@ -277,6 +297,17 @@
         </dl>
         <p v-else-if="usageFailed" class="token-detail__hint" data-test="token-detail-usage-failed">{{ t('apiToken.usageUnavailable') }}</p>
       </div>
+      <!-- footer anchors the panel bottom (rectification: the usage block must
+           not trail into an unfilled panel) and offers the two actions the
+           detail face owes without leaving the drawer -->
+      <template #footer>
+        <div class="token-detail__ops" data-test="token-detail-footer">
+          <el-button data-test="token-detail-copy-fp" @click="copyDetailFp">
+            <el-icon><DocumentCopy /></el-icon>{{ t('apiToken.copyFingerprint') }}
+          </el-button>
+          <el-button type="primary" data-test="token-detail-close" @click="detailVisible = false">{{ t('apiToken.detailDone') }}</el-button>
+        </div>
+      </template>
     </el-drawer>
   </div>
 </template>
@@ -296,6 +327,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, DocumentCopy, Plus } from '@element-plus/icons-vue'
 import ColumnSettings from '@/components/ColumnSettings.vue'
+import { escapeHtml } from '@/utils/errorGuidance'
 import RowActions, { type RowAction } from '@/components/RowActions.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -634,13 +666,26 @@ async function openDetail(row: ApiTokenItem): Promise<void> {
   }
 }
 
-async function copyPlain(): Promise<void> {
+/** Clipboard single source for this page (R40): the plaintext dialog and the
+ *  detail footer both copy through it, so the denial guidance stays one sentence. */
+async function copyText(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(plaintext.value)
-    copied.value = true
+    await navigator.clipboard.writeText(text)
+    return true
   } catch {
     ElMessage.warning(t('apiToken.clipboardDenied'))
+    return false
   }
+}
+
+async function copyPlain(): Promise<void> {
+  if (await copyText(plaintext.value)) copied.value = true
+}
+
+async function copyDetailFp(): Promise<void> {
+  const fp = detailRow.value?.fingerprint || ''
+  if (!fp) return
+  if (await copyText(fp)) ElMessage.success(t('apiToken.copied'))
 }
 
 
@@ -659,15 +704,23 @@ function rowActions(row: ApiTokenItem): RowAction[] {
   ]
 }
 
+/** Destructive confirmations share one wider card so the long consequence
+ *  copy keeps a readable line rhythm (default 420px wraps too tightly). */
+const CONFIRM_BOX_STYLE = { width: '480px' } as const
+
 /** Rotate reissues the secret in place: the old plaintext dies immediately and
  *  every external integration must swap to the new one — said up-front in the
  *  confirm so the destructive edge is never a surprise. */
 async function onRotate(row: ApiTokenItem): Promise<void> {
   try {
+    // Emphasis segments name the irreversible clauses; every fragment (and the
+    // interpolated row data inside it) passes escapeHtml before hitting the
+    // HTML-string message, so a crafted token display name cannot inject markup.
+    const seg = (key: string) => escapeHtml(t(`apiToken.${key}`, { name: row.name, fp: row.fingerprint }))
     await ElMessageBox.confirm(
-      t('apiToken.rotateConfirm', { name: row.name, fp: row.fingerprint }),
+      `${seg('rotateConfirmLead')}<strong>${seg('rotateConfirmKey1')}</strong>${seg('rotateConfirmMid')}<strong>${seg('rotateConfirmKey2')}</strong>${seg('rotateConfirmTail')}`,
       t('apiToken.rotateTitle'),
-      { type: 'warning', confirmButtonText: t('apiToken.rotate'), cancelButtonText: t('common.cancel') },
+      { type: 'warning', customStyle: CONFIRM_BOX_STYLE, dangerouslyUseHTMLString: true, confirmButtonText: t('apiToken.rotateConfirmBtn'), cancelButtonText: t('apiToken.keepTokenBtn') },
     )
   } catch {
     return
@@ -702,7 +755,7 @@ async function onRowCmd(cmd: string, row: ApiTokenItem): Promise<void> {
     await ElMessageBox.confirm(
       t('apiToken.revokeConfirm', { name: row.name, fp: row.fingerprint }),
       t('apiToken.revokeTitle'),
-      { type: 'warning', confirmButtonText: t('apiToken.revoke'), cancelButtonText: t('common.cancel') },
+      { type: 'warning', customStyle: CONFIRM_BOX_STYLE, confirmButtonText: t('apiToken.revoke'), cancelButtonText: t('apiToken.keepTokenBtn') },
     )
   } catch {
     return
@@ -736,7 +789,7 @@ onMounted(load)
   font-size: 12px;
 }
 .scope-chip {
-  margin-right: 4px;
+  margin-right: 8px;
 }
 .plain-box {
   display: flex;
@@ -756,7 +809,15 @@ onMounted(load)
   user-select: all;
 }
 .scope-help {
+  /* full-width flex item in the form content row: the hint must never sit
+     beside the radio group (worst case: long copy sharing one line), it
+     always breaks below its control */
+  width: 100%;
   margin-top: 8px;
+  /* rhythm split round 2: the hint stays 8px under its own control and adds
+     no trailing margin; one shared 24px field pitch now comes from the form
+     item itself, so helper text never stretches the field rhythm */
+  margin-bottom: 0;
   font-size: 12px;
   line-height: 1.6;
   color: var(--el-text-color-secondary);
@@ -777,22 +838,63 @@ onMounted(load)
 .scope-help__desc {
   margin: 0;
 }
+.token-detail {
+  /* rectification round 2: all three sections are bare lists separated by
+     divider lines only; no nested card frame, so the label axis of every
+     section sits on the same column token */
+  display: flex;
+  flex-direction: column;
+}
+.chip-wrap {
+  /* multi-value faces stay readable at worst scale: chips wrap with a row
+     gap instead of squeezing into one overflow-prone line */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
 .token-detail__grid {
   display: grid;
-  grid-template-columns: auto 1fr;
+  /* one shared label column token keeps the value axis stable across the
+     three sections (single source: theme.scss :root) */
+  grid-template-columns: var(--tp-token-label-col, 76px) 1fr;
+  align-items: baseline;
   gap: 6px 14px;
   margin: 0;
 }
 .token-detail__grid dt {
   color: var(--el-text-color-secondary);
   font-size: 13px;
+  white-space: nowrap;
+}
+.token-detail__ops {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
 }
 .token-detail__grid dd {
   margin: 0;
   word-break: break-all;
 }
+.scope-help__legend {
+  margin-top: 2px;
+}
+.scope-help__legend summary {
+  cursor: pointer;
+  user-select: none;
+}
+/* compound selector: same-specificity order made the plain __sub rule win the
+   border/margin cascade on the first header, drawing a stray leading divider */
+.token-detail__sub.token-detail__sub--first {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
 .token-detail__sub {
   margin: 18px 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--el-border-color-lighter);
   font-size: 13px;
   color: var(--el-text-color-regular);
 }
@@ -851,5 +953,13 @@ onMounted(load)
   margin: 0;
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+.token-form :deep(.el-form-item) {
+  /* one field pitch for the whole dialog (vision rectification: the scopes
+     group must not sit ~130px away while the name group sits ~47px) */
+  margin-bottom: 24px;
+}
+.token-form :deep(.el-form-item:last-child) {
+  margin-bottom: 0;
 }
 </style>

@@ -7,6 +7,7 @@ import com.sixbean.testpike.common.mq.AiKbIngestMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import com.sixbean.testpike.aiservice.gen.infrastructure.mq.AiMqConsumerPoolConfig;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -34,7 +35,8 @@ public class KbIngestConsumer {
         this.coreGateway = coreGateway;
     }
 
-    @RabbitListener(queues = KbIngestQueueConfig.QUEUE_NAME)
+    @RabbitListener(containerFactory = AiMqConsumerPoolConfig.BULK_FACTORY,
+            queues = KbIngestQueueConfig.QUEUE_NAME)
     public void onMessage(AiKbIngestMessage message) {
         log.info("G1 document ingest consumed documentId={} projectId={}",
                 message.documentId(), message.projectId());

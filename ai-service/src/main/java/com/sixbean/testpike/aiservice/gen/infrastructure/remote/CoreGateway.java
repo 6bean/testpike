@@ -682,6 +682,31 @@ public class CoreGateway {
     }
 
     /**
+     * Rescan reporting door (bounded retry): books one sweep attempt per
+     * processed picture. Mirrors core POST /internal/documents/image-links/rescan-attempts.
+     */
+    public void recordRescanAttempts(List<Long> imageAssetIds) {
+        if (imageAssetIds == null || imageAssetIds.isEmpty()) {
+            return;
+        }
+        call(HttpMethod.POST, "/internal/documents/image-links/rescan-attempts", imageAssetIds,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Boolean>>() {
+                }, 0L);
+    }
+
+    /**
+     * Failed-document variant of the reporting door: one attempt per still
+     * pending picture of the document. Mirrors core
+     * POST /internal/documents/{id}/image-links/rescan-attempt-retry.
+     */
+    public void recordRescanAttemptsForPending(long documentId) {
+        call(HttpMethod.POST, "/internal/documents/" + documentId
+                + "/image-links/rescan-attempt-retry", null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Boolean>>() {
+                }, 0L);
+    }
+
+    /**
      * Semantic matching write door: books one picture's ranked chapter
      * candidates into the confirmation queue. The ledger re-decides the
      * confidence floor and the queue rules, so this call only transports

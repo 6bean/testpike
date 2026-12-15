@@ -380,11 +380,23 @@ public class LlmConfigServiceImpl implements LlmConfigService {
                     + "stored key is used", BizErrorCode.VALIDATION_ERROR).withMessageKey("llmconfig.probe.draft_key_empty");
         }
         String modelTypeToken = probeModelTypeToken(draft.modelType());
+        Integer declaredDimension = draft.embeddingDimension();
+        if (declaredDimension != null
+                && (declaredDimension < LlmConfigInput.EMBEDDING_DIM_MIN
+                        || declaredDimension > LlmConfigInput.EMBEDDING_DIM_MAX)) {
+            throw new ServiceException("The draft's embedding dimension " + declaredDimension
+                    + " is outside the accepted range " + LlmConfigInput.EMBEDDING_DIM_MIN
+                    + "~" + LlmConfigInput.EMBEDDING_DIM_MAX + " — set the vector dimension "
+                    + "field of the dialog to an integer inside that range and test again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("llmconfig.probe.dim_range",
+                    LlmConfigInput.EMBEDDING_DIM_MIN, LlmConfigInput.EMBEDDING_DIM_MAX,
+                    declaredDimension);
+        }
         int timeoutSeconds = Math.max(PROBE_TIMEOUT_MIN, Math.min(PROBE_TIMEOUT_MAX,
                 configReader.getInt(PROBE_TIMEOUT_KEY, PROBE_TIMEOUT_DEFAULT)));
         return probeClient.runProbe(trimOrEmpty(draft.baseUrl()), apiKey,
                 trimOrEmpty(draft.modelName()), trimOrEmpty(draft.provider()),
-                modelTypeToken, timeoutSeconds);
+                modelTypeToken, timeoutSeconds, declaredDimension);
     }
 
     private static String trimOrEmpty(String raw) {

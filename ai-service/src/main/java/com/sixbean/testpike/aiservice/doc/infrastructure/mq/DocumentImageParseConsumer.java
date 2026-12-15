@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.ImmediateRequeueAmqpException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import com.sixbean.testpike.aiservice.gen.infrastructure.mq.AiMqConsumerPoolConfig;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -54,7 +55,8 @@ public class DocumentImageParseConsumer {
         this.coreGateway = coreGateway;
     }
 
-    @RabbitListener(queues = AiDocImageParseQueueConfig.QUEUE_NAME)
+    @RabbitListener(containerFactory = AiMqConsumerPoolConfig.BULK_FACTORY,
+            queues = AiDocImageParseQueueConfig.QUEUE_NAME)
     public void onMessage(AiDocImageParseMessage message) {
         log.info("Image transcription task consumed documentId={} projectId={} parseToken={}",
                 message.documentId(), message.projectId(), message.parseToken());

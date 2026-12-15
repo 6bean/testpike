@@ -166,6 +166,36 @@ def click_after_mount(target, timeout: int = 0):
     target.click(timeout=budget)
 
 
+def wait_box_at_rest(page, selector: str, timeout: int = 0):
+    """Wait until an element's box stops shifting horizontally.
+
+    Drawers and dialogs enter through a transform animation (~300ms):
+    a bounding_box measured mid-slide describes a moving frame, so a
+    drag dispatched against those coordinates lands outside the final
+    box (r2315 probe: composer strip mid-slide sat at x=1604 in a
+    1600px viewport, the pointer sequence hit nothing and rows never
+    grew). Three consecutive rAF frames without a horizontal shift is
+    the resting state every later geometry assertion should bind to.
+    One implementation for both spectra (R40).
+    """
+    page.wait_for_function(
+        f"""() => new Promise((resolve) => {{
+            const el = document.querySelector('{selector}');
+            let prev = null;
+            let stable = 0;
+            const tick = () => {{
+                const left = el.getBoundingClientRect().left;
+                stable = prev !== null && Math.abs(left - prev) < 0.5 ? stable + 1 : 0;
+                prev = left;
+                if (stable >= 3) resolve(true);
+                else requestAnimationFrame(tick);
+            }};
+            requestAnimationFrame(tick);
+        }})""",
+        timeout=timeout or MOUNT_BUDGET_MS,
+    )
+
+
 def fill_after_mount(target, value: str, timeout: int = 0):
     """Fill the first real text input that follows a navigation.
 
@@ -2530,6 +2560,91 @@ def inject_fallback_env_hook(api, case_id, script) -> bool:
     return True
 
 
+# Authorised refinement markers the generator may leave in a fresh project
+# (no registered key yet -> {{REFINE:purpose}} value slots per the template
+# variable guard). The dispatch gate correctly refuses while any marker
+# survives, so each spec's "manual refinement" leg replaces them through the
+# real script-edit PUT before parameters get registered.
+_REFINE_TOKEN = re.compile(r"\{\{\s*REFINE\s*:\s*([^}]*?)\s*\}\}")
+_REFINE_PROSE_FIELDS = {"description", "notes", "title", "storyId", "comment", "name"}
+_REFINE_LOCATOR_FIELDS = {"css", "xpath", "selector"}
+
+
+def _refine_replacement(field: str | None, purpose: str) -> str:
+    """One marker -> one runnable shape, keyed by field position and the
+    purpose text the generator wrote (demo-portal fixture vocabulary only)."""
+    p = (purpose or "").lower()
+    if field in _REFINE_PROSE_FIELDS:
+        return "refine-pending"
+    if field in _REFINE_LOCATOR_FIELDS:
+        if "password" in p or "密码" in p or "口令" in p:  # no-cjk-keep: matching LLM purpose text (business data)
+            return "#password"
+        if "welcome" in p or "欢迎" in p:  # no-cjk-keep: matching LLM purpose text (business data)
+            return "#welcome"
+        if "button" in p or "btn" in p or "按钮" in p or "登录" in p or "login" in p:  # no-cjk-keep: matching LLM purpose text (business data)
+            return "#login-btn"
+        return "#username"
+    if "password" in p or "凭据" in p or "凭证" in p or "密码" in p or "口令" in p:  # no-cjk-keep: matching LLM purpose text (business data)
+        return "{{ENV:PASSWORD}}"
+    if "username" in p or "account" in p or "账号" in p or "帐号" in p or "用户名" in p:  # no-cjk-keep: matching LLM purpose text (business data)
+        return "{{ENV:USERNAME}}"
+    if "url" in p or "链接" in p or "地址" in p or "门户" in p:  # no-cjk-keep: matching LLM purpose text (business data)
+        return "{{ENV:LOGIN_URL}}"
+    return "{{ENV:DATA}}"
+
+
+def _resolve_refine_leaves(node, field: str | None = None) -> int:
+    """Depth-first rewrite of every {{REFINE:purpose}} leaf; returns the
+    number of markers replaced (0 = script already runnable, save skipped)."""
+    replaced = 0
+    if isinstance(node, dict):
+        for key, value in list(node.items()):
+            if isinstance(value, str):
+                new, n = _REFINE_TOKEN.subn(lambda m, f=key: _refine_replacement(f, m.group(1)), value)
+                if n:
+                    node[key] = new
+                    replaced += n
+            else:
+                replaced += _resolve_refine_leaves(value, key)
+    elif isinstance(node, list):
+        for idx, value in enumerate(node):
+            if isinstance(value, str):
+                new, n = _REFINE_TOKEN.subn(lambda m: _refine_replacement(field, m.group(1)), value)
+                if n:
+                    node[idx] = new
+                    replaced += n
+            else:
+                replaced += _resolve_refine_leaves(value, field)
+    return replaced
+
+
+def resolve_refine_markers(api, case_id, script) -> dict:
+    """Spec-side refinement leg (fixture only, zero product behaviour): a
+    fresh project has no registered keys when generation runs, so the
+    generator legally stores {{REFINE:purpose}} markers that the dispatch
+    gate then (correctly) refuses. Replace each marker with a registered
+    ENV reference or a concrete demo-portal shape through the real script
+    editor endpoint, and hand back the refreshed script payload."""
+    doc = script["actionJson"]
+    if isinstance(doc, str):
+        doc = json.loads(doc)
+    if not _REFINE_TOKEN.search(json.dumps(doc, ensure_ascii=False)):
+        return script
+    assert _resolve_refine_leaves(doc) > 0, "refine marker scan/save mismatch"
+    r = api.put(f"/cases/{case_id}/script?expectedVersion={script['version']}",
+                json={"schemaVersion": script.get("schemaVersion") or "v2",
+                      "actionJson": json.dumps(doc, ensure_ascii=False)})
+    assert r.status_code == 200 and r.json().get("code") == "0", \
+        f"refine-marker resolution save failed: {r.status_code} {r.text[:300]}"
+    r = api.get(f"/cases/{case_id}/script")
+    assert r.status_code == 200 and r.json().get("code") == "0", \
+        f"re-reading the script after refine resolution failed: {r.status_code} {r.text[:300]}"
+    fresh = r.json()["data"]
+    left = len(_REFINE_TOKEN.findall(json.dumps(fresh["actionJson"], ensure_ascii=False)))
+    assert left == 0, f"refine markers survived the resolution leg: {left} left"
+    return fresh
+
+
 def save_script_params(api, pid, env_id, case_id, phase: str = "ok") -> dict:
     pass
     r = api.get(f"/cases/{case_id}/script")
@@ -2537,6 +2652,7 @@ def save_script_params(api, pid, env_id, case_id, phase: str = "ok") -> dict:
         f"读取脚本失败: {r.status_code} {r.text[:300]}"
     script = r.json().get("data")
     assert script and script.get("actionJson"), f"用例 {case_id} 无脚本（占位扫描前置不成立）"
+    script = resolve_refine_markers(api, case_id, script)
     scan_keys = sorted(set(_SCRIPT_ENV_KEY.findall(str(script["actionJson"]))))
     data_keys = sorted(set(_SCRIPT_DATA_KEY.findall(str(script["actionJson"]))))
     if data_keys:

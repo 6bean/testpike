@@ -61,7 +61,12 @@ const probes: Record<string, ProbeDef> = {
   devices: {
     permKey: 'perm:project:project-view',
     projectScoped: true,
-    fn: (pid) => runProbe(async () => (await listAppautoDevices(pid!)).length),
+    // Supply counts observed devices only: a row demoted by the heartbeat-unseen
+    // decay channel (UNKNOWN) or a quarantined one can never satisfy the
+    // reserve-device journey, so the card keeps honest guidance after ghost
+    // rows appear instead of showing a retired seat as ready.
+    fn: (pid) => runProbe(async () => (await listAppautoDevices(pid!))
+      .filter((d) => d.healthState !== 'UNKNOWN' && d.healthState !== 'QUARANTINED').length),
   },
   reservations: {
     permKey: 'perm:appauto:reservation:view',
