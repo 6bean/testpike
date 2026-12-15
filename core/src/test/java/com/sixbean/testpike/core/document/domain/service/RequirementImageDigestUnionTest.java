@@ -81,9 +81,7 @@ class RequirementImageDigestUnionTest {
         createdProjectIds.clear();
         plantedRequirementIds.clear();
         plantedImageIds.clear();
-        rig.setConfig(CROSSDOC_KEY, "true");
-        rig.setConfig(DIRECT_KEY, "0.75");
-        rig.setConfig(FLOOR_KEY, "0.35");
+        rig.restoreConfigs();
     }
 
     private long newProject() {

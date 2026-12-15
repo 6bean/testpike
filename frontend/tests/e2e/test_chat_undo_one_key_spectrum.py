@@ -26,7 +26,7 @@ import re
 import time
 
 import pytest
-from conftest import (BASE_URL, _set_sys_config_value, assert_no_errors,
+from conftest import (BASE_URL, RUN_SEAL_BUDGET_S, _set_sys_config_value, assert_no_errors,
                       hard_goto, inject_token, land_draft_frame, sql_query,
                       warm_chat_route, whitelist_expected_reject)
 from conftest import purge_project as _purge_project, MOUNT_BUDGET_MS
@@ -34,7 +34,10 @@ from conftest import seed_project as _seed_project
 from playwright.sync_api import expect
 from test_ai_chat_page import _wait_streaming_message
 
-pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("ai-chat-exec-switch")]
+# The per-test ceiling covers one full real-provider tool-loop turn (seal
+# budget 240s) plus the deterministic doors in legs 2-3; the family raised
+# marks to 480 elsewhere for the same measured reason.
+pytestmark = [pytest.mark.timeout(480), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
 CORE_BASE = os.environ.get("TP_E2E_CORE_BASE", "http://localhost:8083")
 
@@ -105,11 +108,14 @@ def test_chat_one_key_undo_spectrum(page, collectors, api_client, uniq):
             "exactly one designed refusal is expected on the undo door"
 
         # Wait for the assistant seal: the door refuses while the turn still
-        # streams, and the undo card anchors on a SEALED assistant row.
+        # streams, and the undo card anchors on a SEALED assistant row. The
+        # budget comes from the shared single source because a real-provider
+        # tool-loop turn legitimately runs past the old 90s literal (measured
+        # ~160s on the r2353 window; see RUN_SEAL_BUDGET_S in conftest).
         _wait_until(
             lambda: sql_query(
                 f"SELECT status FROM tp_ai_chat_message WHERE id={msg_id}") != "streaming",
-            90, "assistant row sealed before the confirm door")
+            RUN_SEAL_BUDGET_S, "assistant row sealed before the confirm door")
 
         # Leg 2: park an update draft through the core frame door, accept it
         # through the REAL ticket+apply doors (admin -> core, no SQL writes).

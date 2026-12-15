@@ -90,7 +90,7 @@ class DocumentImageLinkLedgerTest {
     @AfterEach
     void tearDown() {
         ScratchProjectCleanup.deleteProjectCascade(jdbcTemplate, createdProjectId);
-        rig.setConfig(FLOOR_KEY, "0.35");
+        rig.restoreConfigs();
     }
 
     @Test
