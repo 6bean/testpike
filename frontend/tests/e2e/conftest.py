@@ -96,6 +96,8 @@ SAFE_STATIC = ["favicon", ".woff", ".ttf", ".eot", "apple-touch-icon", "site.web
 #                                hard 10s budget, so families now share one key)
 #   TP_E2E_FIRST_CLICK_BUDGET_MS action budget for the first real input after a
 #                                navigation (unset = max(60000, mount budget))
+#   TP_E2E_RUN_SEAL_BUDGET_S     real-provider chat run terminal-state waiter
+#                                (unset = 240, measured on the r2353 window)
 # The cap is opt-in per window on purpose: lowering a wait below real provider
 # latency would turn slow-green into false-red, so fast triage windows use the cap
 # and the final verification round runs without it.
@@ -124,6 +126,15 @@ MOUNT_BUDGET_MS = _env_int("TP_E2E_MOUNT_BUDGET_MS") or 20000
 # case without hiding a real breakage -- the per-test pytest timeout still
 # bounds the window, and TP_E2E_FIRST_CLICK_BUDGET_MS reverts it per window.
 FIRST_CLICK_BUDGET_MS = _env_int("TP_E2E_FIRST_CLICK_BUDGET_MS") or max(60000, MOUNT_BUDGET_MS)
+
+# Deadline for waiters that watch a real-provider chat run reach its terminal
+# state. Measured on the r2353 spec3 window: the run was consumed instantly
+# (pool split healthy) but the tool-loop turn legitimately took ~160s of
+# provider latency (16:05:26 consumed, usage frames through 16:06:56, dedup
+# re-drive gone at 16:08:06), crossing the old 90s literal and turning a
+# slow-green into a false-red. 240s covers the observed worst case; windows
+# revert it per run through TP_E2E_RUN_SEAL_BUDGET_S.
+RUN_SEAL_BUDGET_S = _env_int("TP_E2E_RUN_SEAL_BUDGET_S") or 240
 
 
 LOCALE_DIR = Path(__file__).resolve().parents[2] / "src" / "utils" / "locales"

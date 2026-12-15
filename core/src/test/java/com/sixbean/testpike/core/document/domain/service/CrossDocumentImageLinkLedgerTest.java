@@ -90,9 +90,7 @@ class CrossDocumentImageLinkLedgerTest {
             ScratchProjectCleanup.deleteProjectCascade(jdbcTemplate, projectId);
         }
         createdProjectIds.clear();
-        rig.setConfig(FLOOR_KEY, "0.35");
-        rig.setConfig(DIRECT_KEY, "0.75");
-        rig.setConfig(CROSSDOC_KEY, "true");
+        rig.restoreConfigs();
     }
 
     @Test
